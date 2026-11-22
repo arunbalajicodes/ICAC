@@ -146,15 +146,21 @@ def send_status_email(request_id, subject, body, recipients):
     msg = EmailMessage(); msg["Subject"] = subject; msg["From"] = smtp_user; msg["To"] = to_addr
     if cc_addr: msg["Cc"] = cc_addr
     msg.set_content(f"{body}\n\nRequest ID: {request_id}\n\n{SIGNOFF}\n")
-    try:
-        with smtplib.SMTP(os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")), timeout=15) as server:
-            server.starttls(); server.login(smtp_user, smtp_pass); server.send_message(msg)
-        log_audit(request_id, "system", "email_sent", details=f"to={to_addr}; cc={cc_addr}; subject={subject}")
-        return "sent"
-    except Exception as exc:
-        logging.exception("SMTP failure for %s", request_id)
-        log_audit(request_id, "system", "email_failed", details=str(exc)[:500])
-        return "failed"
+    for attempt in range(3):  # Gmail drops connections now and then ("Connection unexpectedly closed"); retry fresh
+        try:
+            with smtplib.SMTP(os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")), timeout=15) as server:
+                server.starttls(); server.login(smtp_user, smtp_pass); server.send_message(msg)
+            log_audit(request_id, "system", "email_sent", details=f"to={to_addr}; cc={cc_addr}; subject={subject}" + (f"; attempt={attempt + 1}" if attempt else ""))
+            return "sent"
+        except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, OSError) as exc:  # transient: retry
+            if attempt < 2: time.sleep(1.5 * (attempt + 1)); continue
+            logging.exception("SMTP failure for %s", request_id)
+            log_audit(request_id, "system", "email_failed", details=str(exc)[:500])
+            return "failed"
+        except Exception as exc:  # auth/recipient errors won't fix themselves
+            logging.exception("SMTP failure for %s", request_id)
+            log_audit(request_id, "system", "email_failed", details=str(exc)[:500])
+            return "failed"
 
 # Verifying a login costs 1-2 round trips to Supabase, so remember the result briefly (per warm server instance).
 # ponytail: an admin who is deactivated keeps access for up to AUTH_TTL seconds; lower it (or drop the cache) if that matters.
@@ -366,6 +372,16 @@ def send_team_message(request_id: str, payload: MessageIn, admin=Depends(require
     sb.table("messages").insert({"request_id": request_id, "sender": admin["email"], "body": text}).execute()
     log_audit(request_id, admin["email"], "message_sent", details=text[:200])
     return {"email": send_status_email(request_id, *message_email(coach["coach_name"], text), team_recipients(request_id, coach["coach_email"]))}
+
+@app.post("/api/admin/registrations/{request_id}/resend-email")
+def resend_email(request_id: str, admin=Depends(require_admin)):
+    """Retry a failed status mail: ack if pending, rejection if rejected, new password (the login mail) if selected."""
+    rows = sb.table("registrations").select("*").eq("request_id", request_id).execute().data
+    if not rows: raise HTTPException(404, "Request ID not found")
+    r = rows[0]; log_audit(request_id, admin["email"], "email_resend_requested")
+    if r["status"] == "APPROVED": return reset_team_password(request_id, admin)  # passwords aren't stored, so issue a fresh one
+    mail = received_email(r["coach_name"], r["university"]) if r["status"] == "REVIEW_PENDING" else rejection_email(r["coach_name"], r["university"], r.get("decision_note") or "")
+    return {"email": send_status_email(request_id, *mail, team_recipients(request_id, r["coach_email"]))}
 
 @app.get("/api/admin/audit/{request_id}")
 def audit_trail(request_id: str, admin=Depends(require_admin)):

@@ -67,6 +67,11 @@ function Registrations({call, download, setError, goTeam, stamp}) {
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function show(row) { setSel(row); setAudit(null); setNote(''); setCode(''); try { setAudit(await call(`/api/admin/audit/${row.request_id}`)); } catch (e) { setError(e.message); } }
+  async function resend() {
+    setBusy(true); setError(''); setNotice('');
+    try { const r = await call(`/api/admin/registrations/${sel.request_id}/resend-email`, {method:'POST'}); setNotice(mailNote(r.email)); setAudit(await call(`/api/admin/audit/${sel.request_id}`)); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
   const parts = sel ? [1, 2, 3].filter(i => sel[`participant${i}_name`]) : [];
   return <>
     <div className="dl-bar">
@@ -108,7 +113,7 @@ function Registrations({call, download, setError, goTeam, stamp}) {
       {sel.status === 'APPROVED' && <div className="decision-row"><button className="secondary" onClick={() => goTeam(sel.request_id)}>Open team page <ChevronRight size={14}/></button></div>}
       <div className="audit-title"><FileClock size={16}/> Audit trail</div>
       {!audit ? <p className="muted">Loading audit history…</p> : audit.events.length === 0 ? <p className="muted">No audit events recorded yet.</p> :
-        <div className="timeline">{audit.events.map((ev, i) => <div className="timeline-item" key={i}><span className="timeline-dot"/><div><b>{ev.action.replaceAll('_', ' ')}</b><small>{when(ev.timestamp)} · {ev.actor}</small><p>{ev.details || `${ev.from_status || '—'} → ${ev.to_status || '—'}`}</p></div></div>)}</div>}
+        <div className="timeline">{audit.events.map((ev, i) => <div className="timeline-item" key={i}><span className="timeline-dot"/><div><b>{ev.action.replaceAll('_', ' ')}</b><small>{when(ev.timestamp)} · {ev.actor}</small><p>{ev.details || `${ev.from_status || '—'} → ${ev.to_status || '—'}`}</p>{ev.action === 'email_failed' && <button className="text-action" disabled={busy} onClick={resend}>Retry sending</button>}</div></div>)}</div>}
     </div>}
   </>;
 }
