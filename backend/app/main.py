@@ -29,11 +29,17 @@ BUCKET = "site-files"
 app = FastAPI(title="SASTRA Moot Registration API", version="2.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
+PHONE_RE = r"^(\+?(?:[ ()-]*\d){7,15}[ ()-]*)?$"  # optional: empty, or 7-15 digits with the usual separators
+
 class Participant(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     year: str = Field(min_length=1, max_length=40)
     role: Literal["Speaker 1", "Speaker 2", "Researcher"]
+    phone: str = Field(default="", max_length=30, pattern=PHONE_RE)
+
+class ParticipantPatch(BaseModel):
+    phone: str = Field(max_length=30, pattern=PHONE_RE)   # "" clears it
 
 class RegistrationIn(BaseModel):
     university: str = Field(min_length=2, max_length=180)
@@ -41,7 +47,7 @@ class RegistrationIn(BaseModel):
     coach_name: str = Field(min_length=2, max_length=120)
     coach_email: EmailStr
     coach_phone: str = Field(min_length=6, max_length=30)
-    participants: list[Participant] = Field(min_length=1, max_length=3)
+    participants: list[Participant] = Field(min_length=3, max_length=3)
     captcha: str = Field(default="", max_length=4096)   # Cloudflare Turnstile token
 
 class DecisionIn(BaseModel):
@@ -72,6 +78,7 @@ def flatten(reg: dict) -> dict:
     for i in (1, 2, 3):
         p = ps.get(i, {})
         reg[f"participant{i}_name"], reg[f"participant{i}_email"], reg[f"participant{i}_year"], reg[f"participant{i}_role"] = p.get("name"), p.get("email"), p.get("year"), p.get("role")
+        reg[f"participant{i}_phone"] = p.get("phone")
     return reg
 
 def log_audit(request_id, actor, action, from_status="", to_status="", details=""):
@@ -242,7 +249,7 @@ def create_registration(payload: RegistrationIn, request: Request):
         if e.code == "23505": raise HTTPException(409, "This university already has a team registration.")
         raise
     try:
-        sb.table("participants").insert([{"request_id": request_id, "position": i + 1, "name": p.name, "email": str(p.email), "year": p.year, "role": p.role} for i, p in enumerate(payload.participants)]).execute()
+        sb.table("participants").insert([{"request_id": request_id, "position": i + 1, "name": p.name, "email": str(p.email), "year": p.year, "role": p.role, "phone": p.phone.strip() or None} for i, p in enumerate(payload.participants)]).execute()
     except Exception:
         sb.table("registrations").delete().eq("request_id", request_id).execute()  # no half-saved teams
         raise
@@ -350,6 +357,14 @@ def update_team(request_id: str, payload: TeamPatch, admin=Depends(require_admin
     log_audit(request_id, admin["email"], "team_updated", details="; ".join(f"{k}={v}" for k, v in upd.items()))
     return upd
 
+@app.patch("/api/admin/teams/{request_id}/participants/{position}")
+def update_participant(request_id: str, position: int, payload: ParticipantPatch, admin=Depends(require_admin)):
+    phone = payload.phone.strip() or None
+    if not sb.table("participants").update({"phone": phone}).eq("request_id", request_id).eq("position", position).execute().data:
+        raise HTTPException(404, "Participant not found")
+    log_audit(request_id, admin["email"], "participant_updated", details=f"participant {position} contact number {'updated' if phone else 'removed'}")
+    return {"phone": phone}
+
 def team_coach(request_id):
     return sb.table("registrations").select("coach_name,coach_email").eq("request_id", request_id).execute().data[0]
 
@@ -401,15 +416,15 @@ def xlsx_response(cols, rows, filename):
 
 @app.get("/api/admin/export.xlsx")
 def export_xlsx(admin=Depends(require_admin)):
-    cols = ["request_id", "created_at", "status", "university", "country", "coach_name", "coach_email", "coach_phone"] + [f"participant{i}_{f}" for i in (1, 2, 3) for f in ("name", "email", "year", "role")] + ["decision_at", "decision_by", "decision_note"]
+    cols = ["request_id", "created_at", "status", "university", "country", "coach_name", "coach_email", "coach_phone"] + [f"participant{i}_{f}" for i in (1, 2, 3) for f in ("name", "email", "phone", "year", "role")] + ["decision_at", "decision_by", "decision_note"]
     return xlsx_response(cols, [[r.get(c) for c in cols] for r in fetch_registrations()], "sastra-registrations.xlsx")
 
 @app.get("/api/admin/export/participants.xlsx")
 def export_participants(admin=Depends(require_admin)):
     regs = sb.table("registrations").select("*, participants(*), teams(team_code)").order("created_at").execute().data
-    rows = [[r["request_id"], one(r.get("teams")).get("team_code"), r["status"], r["university"], r["country"], r["coach_name"], r["coach_email"], r["coach_phone"], p["position"], p["name"], p["email"], p["year"], p["role"]]
+    rows = [[r["request_id"], one(r.get("teams")).get("team_code"), r["status"], r["university"], r["country"], r["coach_name"], r["coach_email"], r["coach_phone"], p["position"], p["name"], p["email"], p.get("phone"), p["year"], p["role"]]
             for r in regs for p in sorted(r["participants"], key=lambda p: p["position"])]
-    return xlsx_response(["Request ID", "Team code", "Registration status", "University", "Country", "Coach name", "Coach email", "Coach phone", "Participant no.", "Name", "Email", "Year / course", "Role"], rows, "sastra-participants.xlsx")
+    return xlsx_response(["Request ID", "Team code", "Registration status", "University", "Country", "Coach name", "Coach email", "Coach phone", "Participant no.", "Name", "Email", "Contact number", "Year / course", "Role"], rows, "sastra-participants.xlsx")
 
 @app.get("/api/admin/export/clarifications.xlsx")
 def export_clarifications(admin=Depends(require_admin)):

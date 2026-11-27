@@ -59,7 +59,7 @@ Selected teams sign in with their **Request ID** and the emailed temporary passw
 - **Memorial submission** opens when the *Memorial guidelines* PDF is published. 4 files per team (2 PDF + 2 Word `.doc`/`.docx`), 2 MB each, stored in the private `memorials` bucket; admins download them from the team page.
 
 ## Data model (Supabase Postgres)
-- `registrations` + `participants`: one team per university (unique index), 1-3 participants each.
+- `registrations` + `participants`: one team per university (unique index), 3 participants each (older registrations may have fewer); contact number optional.
 - `audit_log`: append-only events (also records site-content changes under `request_id = 'SITE'`).
 - `site_content`: documents, announcements, schedule, FAQs, contacts, prizes (one JSON row per section).
 - `teams` (+ `clarification_questions`, `memorial_files`, `messages`): created when a registration is selected; one Auth login per team.

@@ -104,8 +104,8 @@ function Details({me}) {
       <div><small>UNIVERSITY</small><b>{r.university}</b><span>{r.country}</span></div>
       <div><small>COACH</small><b>{r.coach_name}</b><span>{r.coach_email} · {r.coach_phone}</span></div>
     </div>
-    <div className="table-scroll"><table><thead><tr><th>#</th><th>NAME</th><th>EMAIL</th><th>YEAR / COURSE</th><th>ROLE</th></tr></thead><tbody>
-      {r.participants.map(p => <tr key={p.position}><td>{p.position}</td><td><b>{p.name}</b></td><td>{p.email}</td><td>{p.year}</td><td>{p.role || '—'}</td></tr>)}
+    <div className="table-scroll"><table><thead><tr><th>#</th><th>NAME</th><th>EMAIL</th><th>CONTACT NUMBER</th><th>YEAR / COURSE</th><th>ROLE</th></tr></thead><tbody>
+      {r.participants.map(p => <tr key={p.position}><td>{p.position}</td><td><b>{p.name}</b></td><td>{p.email}</td><td>{p.phone || '—'}</td><td>{p.year}</td><td>{p.role || '—'}</td></tr>)}
     </tbody></table></div>
   </>;
 }

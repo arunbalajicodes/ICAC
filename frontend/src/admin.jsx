@@ -99,7 +99,7 @@ function Registrations({call, download, setError, goTeam, stamp}) {
       <div className="detail-grid">
         <div><small>UNIVERSITY</small><b>{sel.university}, {sel.country}</b></div>
         <div><small>COACH</small><b>{sel.coach_name}</b><span>{sel.coach_email} · {sel.coach_phone}</span></div>
-        <div><small>PARTICIPANTS</small>{parts.map(i => <span key={i}>{sel[`participant${i}_name`]} · {sel[`participant${i}_email`]} · {sel[`participant${i}_year`]} · {sel[`participant${i}_role`] || '—'}</span>)}</div>
+        <div><small>PARTICIPANTS</small>{parts.map(i => <span key={i}>{sel[`participant${i}_name`]} · {sel[`participant${i}_email`]} · {sel[`participant${i}_phone`] || 'no contact number'} · {sel[`participant${i}_year`]} · {sel[`participant${i}_role`] || '—'}</span>)}</div>
         <div><small>DECISION NOTE</small><span>{sel.decision_note || 'No note provided'}</span></div>
       </div>
       {sel.status === 'REVIEW_PENDING' && <>
@@ -173,11 +173,21 @@ function TeamDetails({t, call, reload, setError}) {
       <div><small>COACH</small><b>{r.coach_name}</b><span>{r.coach_email} · {r.coach_phone}</span></div>
       <div><small>TEAM CODE</small><div className="inline-edit"><input value={code} onChange={e => setCode(e.target.value)} placeholder="e.g. T-07" maxLength={40}/><button className="secondary" disabled={busy || code.trim() === (t.team_code || '')} onClick={saveCode}>Save</button></div></div>
     </div>
-    <div className="table-scroll"><table><thead><tr><th>#</th><th>NAME</th><th>EMAIL</th><th>YEAR / COURSE</th><th>ROLE</th></tr></thead><tbody>
-      {r.participants.map(p => <tr key={p.position}><td>{p.position}</td><td><b>{p.name}</b></td><td>{p.email}</td><td>{p.year}</td><td>{p.role || '—'}</td></tr>)}
+    <div className="table-scroll"><table><thead><tr><th>#</th><th>NAME</th><th>EMAIL</th><th>CONTACT NUMBER</th><th>YEAR / COURSE</th><th>ROLE</th></tr></thead><tbody>
+      {r.participants.map(p => <tr key={p.position}><td>{p.position}</td><td><b>{p.name}</b></td><td>{p.email}</td><td><PhoneCell p={p} id={t.request_id} call={call} reload={reload} setError={setError}/></td><td>{p.year}</td><td>{p.role || '—'}</td></tr>)}
     </tbody></table></div>
     <div className="decision-row"><button className="secondary" disabled={busy} onClick={reset}><KeyRound size={15}/> Reset password</button>{msg && <span className="muted">{msg}</span>}</div>
   </>;
+}
+
+function PhoneCell({p, id, call, reload, setError}) {
+  const [v, setV] = useState(p.phone || ''), [busy, setBusy] = useState(false);
+  async function save(e) {
+    e.preventDefault(); setBusy(true); setError('');
+    try { const d = await call(`/api/admin/teams/${id}/participants/${p.position}`, {method:'PATCH', body:JSON.stringify({phone:v})}); setV(d.phone || ''); await reload(); }
+    catch (err) { setError(err.message === 'Request failed' ? 'Enter a valid contact number (7 to 15 digits).' : err.message); } finally { setBusy(false); }
+  }
+  return <form className="inline-edit" onSubmit={save}><input type="tel" value={v} onChange={e => setV(e.target.value)} placeholder="Add number" maxLength={30} aria-label={`Contact number of ${p.name}`}/><button className="secondary" disabled={busy || v.trim() === (p.phone || '')}>Save</button></form>;
 }
 
 function TeamQuestions({t}) {
