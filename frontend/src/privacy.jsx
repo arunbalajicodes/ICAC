@@ -78,16 +78,25 @@ const SECTIONS = [
     <p>We may update this policy as the Competition, the Site or the law changes. The "last updated" date above shows the current version. We will notify registered teams by email of material changes.</p></>],
 ];
 
-export default function Privacy() {
-  const go = id => document.getElementById(id)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+export function Shell({badge, children}) {
   return <div className="app-shell"><header className="topbar"><a className="brand" href="./"><img className="logo" src="https://www.sastra.edu/templates/santosh/images/sastratransp.png" alt="SASTRA Deemed to be University"/><span className="brand-text"><strong>SCHOOL OF LAW</strong><small>THANJAVUR · INDIA</small></span></a>
-    <nav className="main-nav"><span className="admin-badge">Privacy policy</span><a className="navlink" href="./">← Public site</a></nav></header>
-    <main><article className="policy form-card">
+    <nav className="main-nav"><span className="admin-badge">{badge}</span><a className="navlink" href="./">← Public site</a></nav></header>
+    <main id="main" tabIndex="-1"><article className="policy form-card">{children}
+      <p><a className="primary" href="./" style={{display: 'inline-flex', textDecoration: 'none'}}>Back to the Competition site <ArrowUpRight size={17}/></a></p>
+    </article></main></div>;
+}
+
+export function Toc({sections}) {
+  const go = id => document.getElementById(id)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  return <nav className="policy-toc" aria-label="Contents">{sections.map(([id, t]) => <button key={id} onClick={() => go(id)}>{t}</button>)}</nav>;
+}
+
+export default function Privacy() {
+  return <Shell badge="Privacy policy">
       <div className="section-kicker">LEGAL</div><h1>Privacy Policy</h1>
       <p className="muted">SASTRA International Commercial Arbitration Moot Competition 2027 · Last updated {ORG.updated}</p>
       <p>We take your privacy seriously. This policy explains what personal data the Competition collects, why, how it is protected, who it is shared with, how long it is kept, and the rights you have under the Digital Personal Data Protection Act 2023, the Information Technology Act 2000 (and its SPDI Rules 2011), the GDPR and similar laws.</p>
-      <nav className="policy-toc" aria-label="Contents">{SECTIONS.map(([id, t]) => <button key={id} onClick={() => go(id)}>{t}</button>)}</nav>
+      <Toc sections={SECTIONS}/>
       {SECTIONS.map(([id, t, body]) => <section key={id} id={id}><h2>{t}</h2>{body}</section>)}
-      <p><a className="primary" href="./" style={{display: 'inline-flex', textDecoration: 'none'}}>Back to the Competition site <ArrowUpRight size={17}/></a></p>
-    </article></main></div>;
+  </Shell>;
 }

@@ -46,8 +46,8 @@ export function Portal({API, sbToken}) {
 
   return <div className="app-shell"><header className="topbar"><a className="brand" href="./"><img className="logo" src="https://www.sastra.edu/templates/santosh/images/sastratransp.png" alt="SASTRA Deemed to be University"/><span className="brand-text"><strong>SCHOOL OF LAW</strong><small>THANJAVUR · INDIA</small></span></a>
     <nav className="main-nav"><span className="admin-badge">Participant portal</span><a className="navlink" href="./">← Public site</a></nav><div className="secure"><span className="live-dot"/> Secure sign-in</div></header>
-    <main>
-      {error && <div className="alert error"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
+    <main id="main" tabIndex="-1">
+      {error && <div className="alert error" role="alert"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
       {!me && <section className="admin-login form-card"><div className="section-kicker">PARTICIPANT PORTAL</div><h2>Team sign in</h2>
         <p className="muted">Sign in with the User ID and temporary password emailed to your coach and team when you were selected.</p>
         <form onSubmit={onLogin}>

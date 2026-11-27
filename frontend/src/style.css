@@ -562,3 +562,14 @@ label.secondary{cursor:pointer}
 .policy-table{width:100%;border-collapse:collapse;white-space:normal;margin:12px 0;font-size:13px}
 .policy-table th,.policy-table td{border:1px solid var(--line);padding:10px 12px;vertical-align:top;font-size:13px;color:inherit}
 .policy-table th{background:#fafafd;font-size:11px}
+
+/* Accessibility: visible keyboard focus, skip link, readable greys, reduced motion */
+:focus-visible{outline:3px solid #1769e0;outline-offset:2px;border-radius:4px}
+.field input:focus-visible,.decision-row input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #1769e0;outline-offset:1px}
+main:focus{outline:none}
+.skip-link{position:absolute;left:-9999px;top:8px;background:#1769e0;color:#fff;padding:10px 16px;border-radius:8px;z-index:100;text-decoration:none}
+.skip-link:focus{left:12px}
+.fineprint,.muted,.field>span,.required-label,.step small,.stat-card small,td small,th,.hero-meta small,.hero-index,.footer-bottom,footer{color:#5a5b63}
+.field input::placeholder,.decision-row input::placeholder{color:#767780}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.form-error{display:flex;gap:8px;align-items:center;margin:0 0 12px;color:#b42318;font-weight:600}
