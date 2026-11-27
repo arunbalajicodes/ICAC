@@ -29,17 +29,17 @@ BUCKET = "site-files"
 app = FastAPI(title="SASTRA Moot Registration API", version="2.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-PHONE_RE = r"^(\+?(?:[ ()-]*\d){7,15}[ ()-]*)?$"  # optional: empty, or 7-15 digits with the usual separators
+PHONE_RE = r"^\s*\+?(?:[ ()-]*\d){7,15}[ ()-]*\s*$"  # 7-15 digits with the usual separators
 
 class Participant(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     year: str = Field(min_length=1, max_length=40)
     role: Literal["Speaker 1", "Speaker 2", "Researcher"]
-    phone: str = Field(default="", max_length=30, pattern=PHONE_RE)
+    phone: str = Field(max_length=30, pattern=PHONE_RE)
 
 class ParticipantPatch(BaseModel):
-    phone: str = Field(max_length=30, pattern=PHONE_RE)   # "" clears it
+    phone: str = Field(max_length=30, pattern=PHONE_RE)
 
 class RegistrationIn(BaseModel):
     university: str = Field(min_length=2, max_length=180)
@@ -249,7 +249,7 @@ def create_registration(payload: RegistrationIn, request: Request):
         if e.code == "23505": raise HTTPException(409, "This university already has a team registration.")
         raise
     try:
-        sb.table("participants").insert([{"request_id": request_id, "position": i + 1, "name": p.name, "email": str(p.email), "year": p.year, "role": p.role, "phone": p.phone.strip() or None} for i, p in enumerate(payload.participants)]).execute()
+        sb.table("participants").insert([{"request_id": request_id, "position": i + 1, "name": p.name, "email": str(p.email), "year": p.year, "role": p.role, "phone": p.phone.strip()} for i, p in enumerate(payload.participants)]).execute()
     except Exception:
         sb.table("registrations").delete().eq("request_id", request_id).execute()  # no half-saved teams
         raise
@@ -359,10 +359,10 @@ def update_team(request_id: str, payload: TeamPatch, admin=Depends(require_admin
 
 @app.patch("/api/admin/teams/{request_id}/participants/{position}")
 def update_participant(request_id: str, position: int, payload: ParticipantPatch, admin=Depends(require_admin)):
-    phone = payload.phone.strip() or None
+    phone = payload.phone.strip()
     if not sb.table("participants").update({"phone": phone}).eq("request_id", request_id).eq("position", position).execute().data:
         raise HTTPException(404, "Participant not found")
-    log_audit(request_id, admin["email"], "participant_updated", details=f"participant {position} contact number {'updated' if phone else 'removed'}")
+    log_audit(request_id, admin["email"], "participant_updated", details=f"participant {position} contact number updated")
     return {"phone": phone}
 
 def team_coach(request_id):

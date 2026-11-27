@@ -187,7 +187,7 @@ function PhoneCell({p, id, call, reload, setError}) {
     try { const d = await call(`/api/admin/teams/${id}/participants/${p.position}`, {method:'PATCH', body:JSON.stringify({phone:v})}); setV(d.phone || ''); await reload(); }
     catch (err) { setError(err.message === 'Request failed' ? 'Enter a valid contact number (7 to 15 digits).' : err.message); } finally { setBusy(false); }
   }
-  return <form className="inline-edit" onSubmit={save}><input type="tel" value={v} onChange={e => setV(e.target.value)} placeholder="Add number" maxLength={30} aria-label={`Contact number of ${p.name}`}/><button className="secondary" disabled={busy || v.trim() === (p.phone || '')}>Save</button></form>;
+  return <form className="inline-edit" onSubmit={save}><input type="tel" value={v} onChange={e => setV(e.target.value)} placeholder="Add number" maxLength={30} aria-label={`Contact number of ${p.name}`}/><button className="secondary" disabled={busy || !v.trim() || v.trim() === (p.phone || '')}>Save</button></form>;
 }
 
 function TeamQuestions({t}) {

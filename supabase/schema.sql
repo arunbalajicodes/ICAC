@@ -30,7 +30,7 @@ create table if not exists participants (                -- 3 per team (older ro
 );
 -- role added later; nullable so rows created before it existed stay valid
 alter table participants add column if not exists role text check (role in ('Speaker 1','Speaker 2','Researcher'));
-alter table participants add column if not exists phone text;  -- optional contact number
+alter table participants add column if not exists phone text;  -- contact number; required by the API, nullable for older rows
 create unique index if not exists participants_role_uq on participants (request_id, role);  -- each role once per team
 
 create table if not exists audit_log (                   -- append-only; request_id also holds 'SITE'
