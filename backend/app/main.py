@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from urllib.parse import unquote
 from fastapi.responses import RedirectResponse, StreamingResponse
-from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError, model_validator
 from openpyxl import Workbook
 from postgrest.exceptions import APIError
 from supabase import create_client
@@ -70,7 +70,13 @@ class QuestionsIn(BaseModel):
 
 
 def now(): return datetime.now(TZ).isoformat(timespec="seconds")
-def parse_time(key): return datetime.fromisoformat(CONFIG[key]).replace(tzinfo=TZ)
+def parse_time(value): return datetime.fromisoformat(value).replace(tzinfo=TZ)
+def registration_window():
+    """(opens, closes) as set in the admin portal (Site content); config.json is the default until then."""
+    rows = sb.table("site_content").select("value").eq("key", "registration").execute().data
+    if not rows: return parse_time(CONFIG["registration_open"]), parse_time(CONFIG["registration_close"])
+    w = rows[0]["value"]
+    return parse_time(w["open"]), parse_time(w["close"]).replace(second=59)  # admins pick minutes; the closing minute counts in full
 
 def flatten(reg: dict) -> dict:
     """DB row (+ nested participants) -> the flat participant1_* shape the admin UI and Excel export use."""
@@ -210,8 +216,8 @@ def health(): return {"ok": True, "event": CONFIG["event_name"]}
 @app.get("/api/config")
 def public_config():
     current = datetime.now(TZ)
-    opens, closes = parse_time("registration_open"), parse_time("registration_close")
-    return {"event_name":CONFIG["event_name"], "event_start":CONFIG["event_start"], "event_end":CONFIG["event_end"], "registration_open":CONFIG["registration_open"], "registration_close":CONFIG["registration_close"], "registration_open_now":opens <= current <= closes, "timezone":CONFIG.get("timezone"), "max_participants_per_team":CONFIG.get("max_participants_per_team",3), "team_email_domain":TEAM_EMAIL_DOMAIN, "email_test_mode":os.getenv("EMAIL_TEST_MODE","true").lower()=="true"}
+    opens, closes = registration_window()
+    return {"event_name":CONFIG["event_name"], "event_start":CONFIG["event_start"], "event_end":CONFIG["event_end"], "registration_open":opens.isoformat(), "registration_close":closes.isoformat(), "registration_open_now":opens <= current <= closes, "timezone":CONFIG.get("timezone"), "max_participants_per_team":CONFIG.get("max_participants_per_team",3), "team_email_domain":TEAM_EMAIL_DOMAIN, "email_test_mode":os.getenv("EMAIL_TEST_MODE","true").lower()=="true"}
 
 @app.get("/api/admin/me")
 def admin_me(admin=Depends(require_admin)): return admin
@@ -236,7 +242,8 @@ def check_captcha(token, request: Request):
 def create_registration(payload: RegistrationIn, request: Request):
     rate_limit(request); check_captcha(payload.captcha, request)
     current = datetime.now(TZ)
-    if not (parse_time("registration_open") <= current <= parse_time("registration_close")):
+    opens, closes = registration_window()
+    if not (opens <= current <= closes):
         raise HTTPException(403, "Registration is currently closed.")
     if len(payload.participants) > int(CONFIG.get("max_participants_per_team", 3)):
         raise HTTPException(422, "A team may have at most three participants.")
@@ -460,7 +467,13 @@ class PrizeRow(BaseModel):
     category: str = Field(min_length=1, max_length=200); amount: str = Field(min_length=1, max_length=60)
 class PrizesIn(BaseModel):
     total: str = Field(min_length=1, max_length=60); rows: list[PrizeRow]
-SECTIONS = {"announcements": list[AnnouncementIn], "schedule": list[ScheduleIn], "faqs": list[FaqIn], "contacts": list[ContactIn], "prizes": PrizesIn}
+class RegistrationWindowIn(BaseModel):   # India time, as sent by <input type="datetime-local">
+    open: str = Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d$"); close: str = Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d$")
+    @model_validator(mode="after")
+    def in_order(self):
+        if datetime.fromisoformat(self.close) <= datetime.fromisoformat(self.open): raise ValueError("Registration must close after it opens")
+        return self
+SECTIONS = {"registration": RegistrationWindowIn, "announcements": list[AnnouncementIn], "schedule": list[ScheduleIn], "faqs": list[FaqIn], "contacts": list[ContactIn], "prizes": PrizesIn}
 
 @app.get("/api/site")
 def site_content(): return read_site()
@@ -518,7 +531,7 @@ async def set_content(section: str, request: Request, admin=Depends(require_admi
         used = {a["file"] for a in value if a.get("file")}
         stored = [o["name"] for o in sb.storage.from_(BUCKET).list() if o["name"].startswith("att-")]
         drop_pdfs([n for n in stored if n not in used])
-    log_audit("SITE", admin["email"], f"{section.upper()}_UPDATED")
+    log_audit("SITE", admin["email"], f"{section.upper()}_UPDATED", details=f"open={value['open']}; close={value['close']}" if section == "registration" else "")
     return value
 
 

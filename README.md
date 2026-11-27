@@ -71,7 +71,7 @@ All tables have Row Level Security on; only the backend (service-role key) reads
 The `.env.example` routes all notifications to `thanosragu2005@gmail.com` and CCs `raghav.kartik2005@gmail.com` by default. This is deliberately test-safe. Set `SMTP_USER` and `SMTP_APP_PASSWORD` to your own Gmail address and Google App Password. Never use your normal Google password. The app records mail delivery errors in logs/audit rather than losing the registration.
 
 ## Event dates
-Edit `backend/app/config.json` (`event_start`, `event_end`, `registration_open`, `registration_close`). Timestamps are interpreted in the configured `timezone`.
+Registration opening and closing times (IST) are set in the admin portal under **Site content → Registration window**. Until they are saved there, `registration_open` and `registration_close` in `backend/app/config.json` apply. Edit that file for `event_start` and `event_end`. Timestamps are interpreted in the configured `timezone`.
 
 ## Gmail SMTP troubleshooting
 The starter intentionally does not include Gmail credentials. If `SMTP_USER` or `SMTP_APP_PASSWORD` is blank, the API records `email_skipped` in `audit_log` and prints a warning in the terminal; no email will be sent.
