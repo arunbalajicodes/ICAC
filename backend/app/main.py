@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, os, re, secrets, smtplib, string, time, uuid, logging, urllib.parse, urllib.request
+import base64, binascii, html as htmllib, json, mimetypes, os, re, secrets, smtplib, string, time, uuid, logging, urllib.parse, urllib.request
 from datetime import datetime
 from email.message import EmailMessage
 from io import BytesIO
@@ -62,7 +62,15 @@ class TeamPatch(BaseModel):
 class MessageIn(BaseModel):
     body: str = Field(min_length=1, max_length=3000)
 
-class AnnouncementIn(MessageIn):
+MAX_ATTACH = 3 * 1024 * 1024   # all files together; as base64 this stays under Vercel's 4.5 MB request limit
+
+class Attachment(BaseModel):
+    name: str = Field(min_length=1, max_length=200, pattern=r"^[^\r\n]+$")
+    data: str = Field(max_length=MAX_ATTACH * 4 // 3 + 4)   # base64
+
+class MailAnnouncementIn(MessageIn):
+    html: str = Field(default="", max_length=100_000)   # formatted version of body (admin-only input, only ever emailed)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=10)
     subject: str = Field(min_length=1, max_length=200, pattern=r"^[^\r\n]+$")
     cc: list[EmailStr] = Field(default_factory=list, max_length=20)   # added by the admin, on top of the default CC
 
@@ -150,7 +158,7 @@ def addresses(*lists):
 def default_cc():
     return addresses(os.getenv("EMAIL_CC", DEFAULT_CC).split(","))
 
-def send_status_email(request_id, subject, body, recipients, bcc=False, extra_cc=()):
+def send_status_email(request_id, subject, body, recipients, bcc=False, extra_cc=(), html="", files=()):
     """recipients = coach + participants (in Bcc if bcc=True). CC (EMAIL_CC) goes to the organisers on every mail."""
     # Test mode always routes to configured test recipients, never to real registrants.
     test_mode = os.getenv("EMAIL_TEST_MODE", "true").lower() == "true"
@@ -165,7 +173,13 @@ def send_status_email(request_id, subject, body, recipients, bcc=False, extra_cc
         return "skipped"
     msg = EmailMessage(); msg["Subject"] = subject; msg["From"] = smtp_user; msg["Bcc" if bcc else "To"] = to_addr   # send_message delivers to Bcc but strips the header
     if cc_addr: msg["Cc"] = cc_addr
-    msg.set_content(f"{body}\n\nRequest ID: {request_id}\n\n{SIGNOFF}\n")
+    footer = f"Request ID: {request_id}\n\n{SIGNOFF}\n"
+    msg.set_content(f"{body}\n\n{footer}")
+    if html: msg.add_alternative(f"<div>{html}</div><p>{htmllib.escape(footer.strip()).replace(chr(10), '<br>')}</p>", subtype="html")
+    for name, data in files:
+        kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if kind.startswith(("message/", "multipart/")): kind = "application/octet-stream"
+        msg.add_attachment(data, *kind.split("/", 1), filename=name)
     for attempt in range(3):  # Gmail drops connections now and then ("Connection unexpectedly closed"); retry fresh
         try:
             with smtplib.SMTP(os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")), timeout=15) as server:
@@ -407,14 +421,20 @@ def announcement_defaults(admin=Depends(require_admin)):
     return {"subject": message_email("", "")[0], "cc": default_cc(), "test_mode": os.getenv("EMAIL_TEST_MODE", "true").lower() == "true"}
 
 @app.post("/api/admin/teams/{request_id}/announcement")
-def send_announcement(request_id: str, payload: AnnouncementIn, admin=Depends(require_admin)):
+def send_announcement(request_id: str, payload: MailAnnouncementIn, admin=Depends(require_admin)):
     """One mail per team (keeps the greeting and Request ID personal); the team is in Bcc."""
     team_row(request_id)
     text, subject = payload.body.strip(), payload.subject.strip()
     if not text or not subject: raise HTTPException(422, "Subject and message cannot be empty")
+    try: files = [(a.name, base64.b64decode(a.data, validate=True)) for a in payload.attachments]
+    except binascii.Error: raise HTTPException(422, "An attachment could not be read")
+    if sum(len(d) for _, d in files) > MAX_ATTACH: raise HTTPException(413, "Attachments must total 3 MB or less")
     coach = team_coach(request_id)
-    log_audit(request_id, admin["email"], "announcement_sent", details=f"{subject}: {text}"[:200])
-    result = send_status_email(request_id, subject, message_email(coach["coach_name"], text)[1], team_recipients(request_id, coach["coach_email"]), bcc=True, extra_cc=[str(a) for a in payload.cc])
+    names = ", ".join(n for n, _ in files)
+    log_audit(request_id, admin["email"], "announcement_sent", details=f"{subject}: {text}"[:200] + (f" [attachments: {names}]" if names else ""))
+    html = f"<p>Dear {htmllib.escape(coach['coach_name'])},</p><div>{payload.html}</div>" if payload.html else ""
+    result = send_status_email(request_id, subject, message_email(coach["coach_name"], text)[1], team_recipients(request_id, coach["coach_email"]), bcc=True, extra_cc=[str(a) for a in payload.cc], html=html, files=files)
+    if names: text += f"\n\nAttachments (sent by email): {names}"
     if result == "sent":   # saved only once delivered, so a retry doesn't duplicate it in the team's messages
         sb.table("messages").insert({"request_id": request_id, "sender": admin["email"], "body": f"{subject}\n\n{text}"}).execute()
     return {"email": result}

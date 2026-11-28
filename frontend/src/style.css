@@ -588,10 +588,19 @@ main:focus{outline:none}
 .compose-chips i button{border:0;background:none;padding:0;font-size:15px;line-height:1}
 .compose-chips em{color:var(--muted)}
 .compose-manage{padding:12px 18px;border-bottom:1px solid var(--line);background:#fafaf7}
-.compose-manage .table-scroll{max-height:300px;overflow:auto;background:#fff}
+.compose-manage .table-scroll{height:300px;min-height:120px;overflow:auto;resize:vertical;border:1px solid var(--line);background:#fff}   /* drag the bottom-right corner */
 .compose-manage td small{display:block}
 .compose-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .compose-filters input,.compose-filters select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:13px}
 .compose-filters input{flex-basis:100%}
-.compose-body{display:block;width:100%;border:0;padding:16px 18px;font:inherit;font-size:14.5px;line-height:1.6;resize:vertical}
+.compose-body{height:230px;min-height:120px;overflow:auto;resize:vertical;padding:16px 18px;font-family:Arial,sans-serif;font-size:14.5px;line-height:1.6;overflow-wrap:anywhere}
+.compose-body:empty::before{content:attr(data-placeholder);color:var(--muted)}
+.compose-body a{color:#1155cc;text-decoration:underline}
+.compose-tools{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:8px 18px;border-bottom:1px solid var(--line);background:#fafaf7}
+.compose-tools select,.compose-tools button{height:32px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font-size:13px}
+.compose-tools button{display:grid;place-items:center;width:32px;padding:0}
+.compose-files{border-top:1px solid var(--line);border-bottom:0}
+.compose-files label{cursor:pointer;flex:none;position:relative}
+.compose-files label input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.compose-files label.off{opacity:.45}
 .compose-foot{display:flex;gap:14px;align-items:center;padding:12px 18px;border-top:1px solid var(--line)}

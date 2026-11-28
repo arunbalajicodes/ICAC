@@ -1,7 +1,11 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Send, Users} from 'lucide-react';
+import {Send, Users, Paperclip} from 'lucide-react';
+import {RichEditor} from './editor.jsx';
 
 const emails = t => [...new Set([t.coach_email, ...t.participants.map(p => p.email)].map(e => e.toLowerCase()))];
+const MAX_ATTACH = 3 * 1024 * 1024;   // same limit as the server
+const size = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+const base64 = file => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => fail(new Error(`Could not read ${file.name}`)); r.readAsDataURL(file); });
 const NO_FILTER = {q:'', country:'', round:'', code:'', files:'', questions:'', password:''};
 
 // [filter key, label, options, value of a team]
@@ -16,9 +20,9 @@ const filtersFor = teams => [
 
 // Gmail-style compose window. A native <dialog> gives the overlay, focus trap and Escape key.
 export function Announce({call, close}) {
-  const dialog = useRef(null);
+  const dialog = useRef(null), editor = useRef(null);
   const [teams, setTeams] = useState(null), [defaults, setDefaults] = useState(null), [picked, setPicked] = useState(new Set()), [manage, setManage] = useState(false),
-    [filter, setFilter] = useState(NO_FILTER), [cc, setCc] = useState([]), [ccText, setCcText] = useState(''), [subject, setSubject] = useState(''), [body, setBody] = useState(''),
+    [filter, setFilter] = useState(NO_FILTER), [cc, setCc] = useState([]), [ccText, setCcText] = useState(''), [subject, setSubject] = useState(''), [message, setMessage] = useState({text:'', html:''}), [files, setFiles] = useState([]),
     [busy, setBusy] = useState(false), [note, setNote] = useState('');
   useEffect(() => {
     dialog.current.showModal();
@@ -32,6 +36,12 @@ export function Announce({call, close}) {
   const chosen = (teams || []).filter(t => picked.has(t.request_id));
   const allShown = shown.length > 0 && shown.every(t => picked.has(t.request_id));
   const toggle = (ids, on) => setPicked(p => { const n = new Set(p); ids.forEach(id => on ? n.add(id) : n.delete(id)); return n; });
+  const body = message.text, dirty = !!(body.trim() || files.length);
+  function addFiles(list) {
+    const next = [...files, ...list];
+    if (next.length > 10 || next.reduce((n, f) => n + f.size, 0) > MAX_ATTACH) return setNote('Attach at most 10 files, 3 MB in total. For larger files, add a link instead.');
+    setFiles(next); setNote('');
+  }
   // Returns the full CC list including whatever is still typed in the box, or null if that isn't a valid address.
   function addCc() {
     const typed = ccText.split(/[,;\s]+/).filter(Boolean);
@@ -43,21 +53,25 @@ export function Announce({call, close}) {
   // ponytail: one request per team from the browser (no serverless timeout), so the page must stay open; use a server-side queue if teams reach the hundreds.
   async function send() {
     const allCc = addCc();
+    if (body.length > 3000) return setNote(`The message is ${body.length} characters; the limit is 3000.`);
+    if (message.html.length > 100000) return setNote('The message formatting is too large. Use "Clear formatting" or shorten it.');
     if (!allCc || !confirm(`Send this announcement to ${chosen.length} team(s)?`)) return;
     setBusy(true); setManage(false);
-    const failed = []; let reason = '';
+    const failed = []; let reason = '', attachments;
+    try { attachments = await Promise.all(files.map(async f => ({name:f.name, data:await base64(f)}))); }
+    catch (e) { setNote(e.message); return setBusy(false); }
     for (const [i, t] of chosen.entries()) {
       setNote(`Sending ${i + 1} of ${chosen.length}… keep this page open.`);
-      try { const d = await call(`/api/admin/teams/${t.request_id}/announcement`, {method:'POST', body:JSON.stringify({subject, body, cc:allCc})}); if (d.email !== 'sent') failed.push(t); }
+      try { const d = await call(`/api/admin/teams/${t.request_id}/announcement`, {method:'POST', body:JSON.stringify({subject, body, html:message.html, attachments, cc:allCc})}); if (d.email !== 'sent') failed.push(t); }
       catch (e) { failed.push(t); reason = e.message; }
     }
     setPicked(new Set(failed.map(t => t.request_id)));
-    if (!failed.length) setBody('');
+    if (!failed.length) { editor.current.innerHTML = ''; setMessage({text:'', html:''}); setFiles([]); }
     setNote(`Sent to ${chosen.length - failed.length} of ${chosen.length} team(s).` + (failed.length ? ` Not sent to: ${failed.map(t => t.university).join(', ')}. ${reason} They are still selected, so press Send to retry only these.` : ''));
     setBusy(false);
   }
-  return <dialog ref={dialog} className="compose" aria-label="New announcement" onClose={close} onCancel={e => { if (busy || (body.trim() && !confirm('Discard this announcement?'))) e.preventDefault(); }}>
-    <div className="compose-head"><b>New announcement</b><button type="button" aria-label="Close" disabled={busy} onClick={() => (!body.trim() || confirm('Discard this announcement?')) && dialog.current.close()}>×</button></div>
+  return <dialog ref={dialog} className="compose" aria-label="New announcement" onClose={close} onCancel={e => { if (busy || (dirty && !confirm('Discard this announcement?'))) e.preventDefault(); }}>
+    <div className="compose-head"><b>New announcement</b><button type="button" aria-label="Close" disabled={busy} onClick={() => (!dirty || confirm('Discard this announcement?')) && dialog.current.close()}>×</button></div>
     {defaults?.test_mode && <p className="compose-warn">Email test mode is on: mails go only to the test inboxes, and added CC addresses are ignored.</p>}
     <div className="compose-row"><span>To</span>
       <div className="compose-chips">{chosen.length === 0 ? <em>No recipients selected</em> : chosen.map(t => <i key={t.request_id}>{t.team_code ? `${t.team_code} · ` : ''}{t.university}<button type="button" disabled={busy} aria-label={`Remove ${t.university}`} onClick={() => toggle([t.request_id], false)}>×</button></i>)}</div>
@@ -80,7 +94,11 @@ export function Announce({call, close}) {
         <input type="email" multiple value={ccText} disabled={busy} onChange={e => setCcText(e.target.value)} onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addCc())} placeholder="Add email" aria-label="Add CC email"/></div>
       <button type="button" className="secondary" disabled={busy || !ccText.trim()} onClick={addCc}>Add</button></div>
     <div className="compose-row"><span>Subject</span><input value={subject} disabled={busy} maxLength={200} onChange={e => setSubject(e.target.value)} aria-label="Subject"/></div>
-    <textarea className="compose-body" rows="10" maxLength={3000} value={body} disabled={busy} onChange={e => setBody(e.target.value)} placeholder="Type your announcement…" aria-label="Message"/>
+    <RichEditor editor={editor} disabled={busy} onChange={setMessage}/>
+    <div className="compose-row compose-files">
+      <label className={`secondary${busy ? ' off' : ''}`}><Paperclip size={15}/> Attach files<input type="file" multiple disabled={busy} onChange={e => { addFiles([...e.target.files]); e.target.value = ''; }}/></label>
+      <div className="compose-chips">{files.length === 0 ? <em>Up to 3 MB in total</em> : files.map((f, i) => <i key={i}>{f.name} ({size(f.size)})<button type="button" disabled={busy} aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></i>)}</div>
+    </div>
     <div className="compose-foot"><button type="button" className="approve" disabled={busy || !defaults || !chosen.length || !body.trim() || !subject.trim()} onClick={send}><Send size={15}/> Send</button>
       <small className="muted" role="status">{note || 'Each team gets its own mail (team in Bcc) with the usual greeting, Request ID and sign-off. CC addresses get one copy per team.'}</small></div>
   </dialog>;
