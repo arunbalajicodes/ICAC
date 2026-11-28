@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Announce} from './announce.jsx';
-import {Download, LogOut, Search, Users, Clock3, CheckCircle2, XCircle, ChevronRight, FileClock, KeyRound, Send, ArrowLeft, RefreshCw} from 'lucide-react';
+import {MailHistory} from './history.jsx';
+import {Download, LogOut, Search, Users, Clock3, CheckCircle2, XCircle, ChevronRight, FileClock, KeyRound, Send, ArrowLeft, RefreshCw, History} from 'lucide-react';
 
 const when = s => s ? new Date(s).toLocaleString('en-IN', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
 const day = s => s ? new Date(s).toLocaleDateString('en-IN', {day:'numeric', month:'short', year:'numeric'}) : '—';
@@ -120,14 +121,14 @@ function Registrations({call, download, setError, goTeam, stamp}) {
 }
 
 function Teams({call, setError, open, setOpen, stamp}) {
-  const [items, setItems] = useState(null), [q, setQ] = useState(''), cache = useRef({}), [compose, setCompose] = useState(false);   // cache = last-seen team pages, shown instantly while a fresh copy loads
+  const [items, setItems] = useState(null), [q, setQ] = useState(''), cache = useRef({}), [compose, setCompose] = useState(false), [history, setHistory] = useState(false);   // cache = last-seen team pages, shown instantly while a fresh copy loads
   const load = () => call('/api/admin/teams').then(d => setItems(d.items)).catch(e => setError(e.message));
   useEffect(() => { if (!open) load(); }, [open, stamp]);
   if (open) return <TeamPage key={open} id={open} initial={cache.current[open]} onLoad={d => { cache.current[open] = d; }} back={() => setOpen(null)} call={call} setError={setError}/>;
   const rows = (items || []).filter(t => [t.university, t.team_code, t.request_id, t.coach_name].join(' ').toLowerCase().includes(q.toLowerCase()));
   return <>
   <div className="table-card">
-    <div className="table-toolbar"><div className="searchbox"><Search size={17}/><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search selected teams by university, team code or request ID"/></div><button className="secondary" onClick={load}><RefreshCw size={15}/> Refresh</button><button className="secondary" onClick={() => setCompose(true)}><Send size={15}/> Make announcements through mail</button></div>
+    <div className="table-toolbar"><div className="searchbox"><Search size={17}/><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search selected teams by university, team code or request ID"/></div><button className="secondary" onClick={load}><RefreshCw size={15}/> Refresh</button><button className="secondary" onClick={() => setCompose(true)}><Send size={15}/> Make announcements through mail</button><button className="secondary" onClick={() => setHistory(true)}><History size={15}/> Mail history</button></div>
     <div className="table-scroll"><table><thead><tr><th>TEAM CODE</th><th>UNIVERSITY</th><th>REQUEST ID</th><th>QUESTIONS</th><th>MEMORIAL FILES</th><th>ROUND STATUS</th><th></th></tr></thead><tbody>
       {rows.map(t => <tr key={t.request_id}><td><b>{t.team_code || '—'}</b></td><td><b>{t.university}</b><small>{t.country}</small></td><td className="mono">{t.request_id}</td><td>{t.questions}</td><td>{t.files} / 4</td><td><RoundPill value={t.round_status}/></td>
         <td><button className="text-action" onClick={() => setOpen(t.request_id)}>Manage <ChevronRight size={14}/></button></td></tr>)}
@@ -136,6 +137,7 @@ function Teams({call, setError, open, setOpen, stamp}) {
     </tbody></table></div>
   </div>
   {compose && <Announce call={call} close={() => setCompose(false)}/>}
+  {history && <MailHistory call={call} close={() => setHistory(false)}/>}
   </>;
 }
 

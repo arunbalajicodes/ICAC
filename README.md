@@ -48,7 +48,7 @@ Vercel limits request bodies to 4.5 MB, so published PDFs are capped at 4 MB.
 ## Admin portal (`/#admin`)
 Sign in with a Supabase Auth account whose `profiles.role` is `admin`. Three tabs:
 - **Registrations** (primary): download buttons at the top (all clarification questions, all participants, registrations), the review queue, and Select / Reject. **Selecting** a team (optionally with a team code and a note) creates its Participant Portal login in Supabase Auth (User ID = the Request ID, generated 10-character password: 4 letters + 6 digits, hashed by Supabase) and emails the login details to the coach and all participants, organisers on CC.
-- **Team management**: every selected team. Open one for a left menu: Team details (incl. team code, Reset password), Clarification questions, Memorial submission, Status (pending / selected / rejected) and Send message (emailed to the team, and kept in the `messages` table).
+- **Team management**: every selected team. Open one for a left menu: Team details (incl. team code, Reset password), Clarification questions, Memorial submission, Status (pending / selected / rejected) and Send message (emailed to the team, and kept in the `messages` table). **Mail history** lists past announcement emails (message, recipient teams, CC; attachments are not stored) from the `mail_history` table.
 - **Site content** (secondary): documents, announcements, dates, FAQs, contacts, prizes.
 
 Teams have no real email on their Auth account (their identifier is `<request-id>@teams.icac.invalid`, hidden from users), so a forgotten password is handled by the admin using **Reset password**. `EMAIL_CC` (default: the two organiser addresses) is copied on every email.

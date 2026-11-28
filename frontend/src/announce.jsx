@@ -60,9 +60,10 @@ export function Announce({call, close}) {
     const failed = []; let reason = '', attachments;
     try { attachments = await Promise.all(files.map(async f => ({name:f.name, data:await base64(f)}))); }
     catch (e) { setNote(e.message); return setBusy(false); }
+    const batch = crypto.randomUUID();
     for (const [i, t] of chosen.entries()) {
       setNote(`Sending ${i + 1} of ${chosen.length}… keep this page open.`);
-      try { const d = await call(`/api/admin/teams/${t.request_id}/announcement`, {method:'POST', body:JSON.stringify({subject, body, html:message.html, attachments, cc:allCc})}); if (d.email !== 'sent') failed.push(t); }
+      try { const d = await call(`/api/admin/teams/${t.request_id}/announcement`, {method:'POST', body:JSON.stringify({batch, subject, body, html:message.html, attachments, cc:allCc})}); if (d.email !== 'sent') failed.push(t); }
       catch (e) { failed.push(t); reason = e.message; }
     }
     setPicked(new Set(failed.map(t => t.request_id)));

@@ -115,6 +115,18 @@ create table if not exists messages (                         -- admin -> team m
 );
 create index if not exists messages_request_idx on messages (request_id, sent_at desc);
 
+create table if not exists mail_history (             -- announcement emails: one row per send, text only (no files)
+  id      uuid primary key,                            -- made by the browser for each press of Send
+  sent_at timestamptz not null default now(),
+  sender  text not null,
+  subject text not null,
+  body    text not null,
+  cc      text[] not null default '{}',
+  teams   text[] not null default '{}',                -- universities whose mail was delivered
+  test    boolean not null default false               -- sent in email test mode (went to the test inboxes only)
+);
+alter table mail_history enable row level security;
+
 -- Row Level Security: ON everywhere. The backend uses the service-role key (bypasses RLS);
 -- the public anon key can reach nothing except reading its own profile.
 alter table registrations enable row level security;

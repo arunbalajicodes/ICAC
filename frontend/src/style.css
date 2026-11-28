@@ -577,6 +577,11 @@ main:focus{outline:none}
 /* Announcement compose window */
 .compose{width:min(860px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);overflow-y:auto;box-shadow:0 24px 70px rgba(10,20,50,.35)}
 .compose::backdrop{background:rgba(10,20,50,.5)}
+.history-item{border-bottom:1px solid var(--line);padding:12px 18px;font-size:14px}
+.history-item summary{cursor:pointer;overflow-wrap:anywhere}
+.history-item summary small{display:block;color:var(--muted)}
+.history-item p{margin:10px 0 0;overflow-wrap:anywhere}
+.history-empty{padding:18px;margin:0}
 .compose-head{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:var(--navy);color:#fff}
 .compose-head button{border:0;background:none;color:#fff;font-size:22px;line-height:1}
 .compose-warn{margin:0;padding:9px 18px;background:#fff3d6;color:#7a5000;font-size:13px}

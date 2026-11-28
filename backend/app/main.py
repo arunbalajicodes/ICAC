@@ -69,6 +69,7 @@ class Attachment(BaseModel):
     data: str = Field(max_length=MAX_ATTACH * 4 // 3 + 4)   # base64
 
 class MailAnnouncementIn(MessageIn):
+    batch: uuid.UUID = Field(default_factory=uuid.uuid4)   # same for every team in one send; groups the history
     html: str = Field(default="", max_length=100_000)   # formatted version of body (admin-only input, only ever emailed)
     attachments: list[Attachment] = Field(default_factory=list, max_length=10)
     subject: str = Field(min_length=1, max_length=200, pattern=r"^[^\r\n]+$")
@@ -394,7 +395,7 @@ def update_participant(request_id: str, position: int, payload: ParticipantPatch
     return {"phone": phone}
 
 def team_coach(request_id):
-    return sb.table("registrations").select("coach_name,coach_email").eq("request_id", request_id).execute().data[0]
+    return sb.table("registrations").select("coach_name,coach_email,university").eq("request_id", request_id).execute().data[0]
 
 @app.post("/api/admin/teams/{request_id}/reset-password")
 def reset_team_password(request_id: str, admin=Depends(require_admin)):
@@ -416,6 +417,26 @@ def send_team_message(request_id: str, payload: MessageIn, admin=Depends(require
     log_audit(request_id, admin["email"], "message_sent", details=text[:200])
     return {"email": send_status_email(request_id, *message_email(coach["coach_name"], text), team_recipients(request_id, coach["coach_email"]))}
 
+def record_history(payload, sender, subject, body, university):
+    """One row per send; each delivered team is appended. The browser sends teams one at a time, so read-then-write is safe."""
+    try:
+        batch = str(payload.batch)
+        rows = sb.table("mail_history").select("teams").eq("id", batch).execute().data
+        if rows: sb.table("mail_history").update({"teams": rows[0]["teams"] + [university]}).eq("id", batch).execute()
+        else: sb.table("mail_history").insert({"id": batch, "sender": sender, "subject": subject, "body": body,
+            "cc": addresses(default_cc(), [str(a) for a in payload.cc]), "teams": [university],
+            "test": os.getenv("EMAIL_TEST_MODE", "true").lower() == "true"}).execute()
+    except Exception:   # the mail has already gone out: a history problem must not report it as failed
+        logging.exception("Could not save mail history (has supabase/schema.sql been re-run?)")
+
+@app.get("/api/admin/mail-history")
+def mail_history(admin=Depends(require_admin)):
+    # ponytail: newest 200 only; add paging if older ones are ever needed
+    try: return {"items": sb.table("mail_history").select("*").order("sent_at", desc=True).limit(200).execute().data}
+    except APIError as e:
+        logging.exception("Could not read mail history")
+        raise HTTPException(500, f"Could not load mail history. If this is new, re-run supabase/schema.sql. ({str(e.message)[:160]})")
+
 @app.get("/api/admin/announcement-defaults")
 def announcement_defaults(admin=Depends(require_admin)):
     return {"subject": message_email("", "")[0], "cc": default_cc(), "test_mode": os.getenv("EMAIL_TEST_MODE", "true").lower() == "true"}
@@ -434,8 +455,9 @@ def send_announcement(request_id: str, payload: MailAnnouncementIn, admin=Depend
     log_audit(request_id, admin["email"], "announcement_sent", details=f"{subject}: {text}"[:200] + (f" [attachments: {names}]" if names else ""))
     html = f"<p>Dear {htmllib.escape(coach['coach_name'])},</p><div>{payload.html}</div>" if payload.html else ""
     result = send_status_email(request_id, subject, message_email(coach["coach_name"], text)[1], team_recipients(request_id, coach["coach_email"]), bcc=True, extra_cc=[str(a) for a in payload.cc], html=html, files=files)
-    if names: text += f"\n\nAttachments (sent by email): {names}"
     if result == "sent":   # saved only once delivered, so a retry doesn't duplicate it in the team's messages
+        record_history(payload, admin["email"], subject, text, coach["university"])   # before the attachment names are added
+        if names: text += f"\n\nAttachments (sent by email): {names}"
         sb.table("messages").insert({"request_id": request_id, "sender": admin["email"], "body": f"{subject}\n\n{text}"}).execute()
     return {"email": result}
 
