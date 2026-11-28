@@ -62,6 +62,10 @@ class TeamPatch(BaseModel):
 class MessageIn(BaseModel):
     body: str = Field(min_length=1, max_length=3000)
 
+class AnnouncementIn(MessageIn):
+    subject: str = Field(min_length=1, max_length=200, pattern=r"^[^\r\n]+$")
+    cc: list[EmailStr] = Field(default_factory=list, max_length=20)   # added by the admin, on top of the default CC
+
 class PasswordIn(BaseModel):
     new_password: str = Field(min_length=8, max_length=72)  # 72 = bcrypt's limit
 
@@ -143,12 +147,15 @@ def addresses(*lists):
         if item and item.lower() not in seen: seen.add(item.lower()); out.append(item)
     return out
 
-def send_status_email(request_id, subject, body, recipients):
-    """recipients = coach + participants. CC (EMAIL_CC) goes to the organisers on every mail."""
+def default_cc():
+    return addresses(os.getenv("EMAIL_CC", DEFAULT_CC).split(","))
+
+def send_status_email(request_id, subject, body, recipients, bcc=False, extra_cc=()):
+    """recipients = coach + participants (in Bcc if bcc=True). CC (EMAIL_CC) goes to the organisers on every mail."""
     # Test mode always routes to configured test recipients, never to real registrants.
     test_mode = os.getenv("EMAIL_TEST_MODE", "true").lower() == "true"
     to_list = addresses(os.getenv("TEST_RECIPIENT", "thanosragu2005@gmail.com")) if test_mode else addresses(recipients)
-    cc_list = addresses(os.getenv("TEST_CC", "raghav.kartik2005@gmail.com").split(",") if test_mode else os.getenv("EMAIL_CC", DEFAULT_CC).split(","))
+    cc_list = addresses(os.getenv("TEST_CC", "raghav.kartik2005@gmail.com").split(",")) if test_mode else addresses(default_cc(), list(extra_cc))
     cc_list = [a for a in cc_list if a.lower() not in {t.lower() for t in to_list}]  # nobody gets the same mail twice
     to_addr, cc_addr = ", ".join(to_list), ", ".join(cc_list)
     smtp_user, smtp_pass = os.getenv("SMTP_USER", ""), os.getenv("SMTP_APP_PASSWORD", "")
@@ -156,14 +163,14 @@ def send_status_email(request_id, subject, body, recipients):
         logging.warning("Email not sent (SMTP not configured). request_id=%s subject=%s", request_id, subject)
         log_audit(request_id, "system", "email_skipped", details="SMTP credentials not configured")
         return "skipped"
-    msg = EmailMessage(); msg["Subject"] = subject; msg["From"] = smtp_user; msg["To"] = to_addr
+    msg = EmailMessage(); msg["Subject"] = subject; msg["From"] = smtp_user; msg["Bcc" if bcc else "To"] = to_addr   # send_message delivers to Bcc but strips the header
     if cc_addr: msg["Cc"] = cc_addr
     msg.set_content(f"{body}\n\nRequest ID: {request_id}\n\n{SIGNOFF}\n")
     for attempt in range(3):  # Gmail drops connections now and then ("Connection unexpectedly closed"); retry fresh
         try:
             with smtplib.SMTP(os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")), timeout=15) as server:
                 server.starttls(); server.login(smtp_user, smtp_pass); server.send_message(msg)
-            log_audit(request_id, "system", "email_sent", details=f"to={to_addr}; cc={cc_addr}; subject={subject}" + (f"; attempt={attempt + 1}" if attempt else ""))
+            log_audit(request_id, "system", "email_sent", details=f"{'bcc' if bcc else 'to'}={to_addr}; cc={cc_addr}; subject={subject}" + (f"; attempt={attempt + 1}" if attempt else ""))
             return "sent"
         except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, OSError) as exc:  # transient: retry
             if attempt < 2: time.sleep(1.5 * (attempt + 1)); continue
@@ -338,8 +345,8 @@ def team_row(request_id):
 
 @app.get("/api/admin/teams")
 def list_teams(admin=Depends(require_admin)):
-    rows = sb.table("teams").select("*, registrations(university,country,coach_name,coach_email), clarification_questions(id), memorial_files(id)").order("created_at").execute().data
-    return {"items": [{"request_id": t["request_id"], "team_code": t["team_code"], "round_status": t["round_status"], "clarification_edits_used": t["clarification_edits_used"], "created_at": t["created_at"], **one(t["registrations"]), "questions": len(t["clarification_questions"]), "files": len(t["memorial_files"])} for t in rows]}
+    rows = sb.table("teams").select("*, registrations(university,country,coach_name,coach_email,participants(name,email,position)), clarification_questions(id), memorial_files(id)").order("created_at").execute().data
+    return {"items": [{"request_id": t["request_id"], "team_code": t["team_code"], "round_status": t["round_status"], "clarification_edits_used": t["clarification_edits_used"], "created_at": t["created_at"], "must_change_password": t["must_change_password"], **one(t["registrations"]), "questions": len(t["clarification_questions"]), "files": len(t["memorial_files"])} for t in rows]}
 
 @app.get("/api/admin/teams/{request_id}")
 def team_detail(request_id: str, admin=Depends(require_admin)):
@@ -394,6 +401,23 @@ def send_team_message(request_id: str, payload: MessageIn, admin=Depends(require
     sb.table("messages").insert({"request_id": request_id, "sender": admin["email"], "body": text}).execute()
     log_audit(request_id, admin["email"], "message_sent", details=text[:200])
     return {"email": send_status_email(request_id, *message_email(coach["coach_name"], text), team_recipients(request_id, coach["coach_email"]))}
+
+@app.get("/api/admin/announcement-defaults")
+def announcement_defaults(admin=Depends(require_admin)):
+    return {"subject": message_email("", "")[0], "cc": default_cc(), "test_mode": os.getenv("EMAIL_TEST_MODE", "true").lower() == "true"}
+
+@app.post("/api/admin/teams/{request_id}/announcement")
+def send_announcement(request_id: str, payload: AnnouncementIn, admin=Depends(require_admin)):
+    """One mail per team (keeps the greeting and Request ID personal); the team is in Bcc."""
+    team_row(request_id)
+    text, subject = payload.body.strip(), payload.subject.strip()
+    if not text or not subject: raise HTTPException(422, "Subject and message cannot be empty")
+    coach = team_coach(request_id)
+    log_audit(request_id, admin["email"], "announcement_sent", details=f"{subject}: {text}"[:200])
+    result = send_status_email(request_id, subject, message_email(coach["coach_name"], text)[1], team_recipients(request_id, coach["coach_email"]), bcc=True, extra_cc=[str(a) for a in payload.cc])
+    if result == "sent":   # saved only once delivered, so a retry doesn't duplicate it in the team's messages
+        sb.table("messages").insert({"request_id": request_id, "sender": admin["email"], "body": f"{subject}\n\n{text}"}).execute()
+    return {"email": result}
 
 @app.post("/api/admin/registrations/{request_id}/resend-email")
 def resend_email(request_id: str, admin=Depends(require_admin)):

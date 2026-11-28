@@ -573,3 +573,25 @@ main:focus{outline:none}
 .field input::placeholder,.decision-row input::placeholder{color:#767780}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .form-error{display:flex;gap:8px;align-items:center;margin:0 0 12px;color:#b42318;font-weight:600}
+
+/* Announcement compose window */
+.compose{width:min(860px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);overflow-y:auto;box-shadow:0 24px 70px rgba(10,20,50,.35)}
+.compose::backdrop{background:rgba(10,20,50,.5)}
+.compose-head{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:var(--navy);color:#fff}
+.compose-head button{border:0;background:none;color:#fff;font-size:22px;line-height:1}
+.compose-warn{margin:0;padding:9px 18px;background:#fff3d6;color:#7a5000;font-size:13px}
+.compose-row{display:flex;align-items:center;gap:10px;padding:9px 18px;border-bottom:1px solid var(--line);font-size:14px}
+.compose-row>span{width:56px;flex:none;color:var(--muted)}
+.compose-row>input,.compose-chips input{flex:1;min-width:160px;border:0;padding:7px 0;font:inherit;background:transparent}
+.compose-chips{display:flex;flex:1;flex-wrap:wrap;gap:6px;align-items:center;max-height:110px;overflow-y:auto;min-width:0}
+.compose-chips i{display:inline-flex;gap:5px;align-items:center;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font-style:normal;font-size:12.5px;overflow-wrap:anywhere}
+.compose-chips i button{border:0;background:none;padding:0;font-size:15px;line-height:1}
+.compose-chips em{color:var(--muted)}
+.compose-manage{padding:12px 18px;border-bottom:1px solid var(--line);background:#fafaf7}
+.compose-manage .table-scroll{max-height:300px;overflow:auto;background:#fff}
+.compose-manage td small{display:block}
+.compose-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.compose-filters input,.compose-filters select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:13px}
+.compose-filters input{flex-basis:100%}
+.compose-body{display:block;width:100%;border:0;padding:16px 18px;font:inherit;font-size:14.5px;line-height:1.6;resize:vertical}
+.compose-foot{display:flex;gap:14px;align-items:center;padding:12px 18px;border-top:1px solid var(--line)}
