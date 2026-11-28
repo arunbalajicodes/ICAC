@@ -121,12 +121,18 @@ function Registrations({call, download, setError, goTeam, stamp}) {
 }
 
 function Teams({call, setError, open, setOpen, stamp}) {
-  const [items, setItems] = useState(null), [q, setQ] = useState(''), cache = useRef({}), [compose, setCompose] = useState(false), [history, setHistory] = useState(false);   // cache = last-seen team pages, shown instantly while a fresh copy loads
-  const load = () => call('/api/admin/teams').then(d => setItems(d.items)).catch(e => setError(e.message));
+  const [items, setItems] = useState(null), [revoked, setRevoked] = useState([]), [notice, setNotice] = useState(''), [q, setQ] = useState(''), cache = useRef({}), [compose, setCompose] = useState(false), [history, setHistory] = useState(false);   // cache = last-seen team pages, shown instantly while a fresh copy loads
+  const load = () => call('/api/admin/teams').then(d => { setItems(d.items); setRevoked(d.revoked || []); }).catch(e => setError(e.message));
+  async function restore(t) {
+    if (!confirm(`Restore ${t.university}? Its registration becomes Selected again and portal access is re-enabled. No email is sent.`)) return;
+    setError(''); setNotice('');
+    try { await call(`/api/admin/teams/${t.request_id}/restore`, {method:'POST'}); setNotice(`${t.university} was restored.`); await load(); } catch (e) { setError(e.message); }
+  }
   useEffect(() => { if (!open) load(); }, [open, stamp]);
-  if (open) return <TeamPage key={open} id={open} initial={cache.current[open]} onLoad={d => { cache.current[open] = d; }} back={() => setOpen(null)} call={call} setError={setError}/>;
+  if (open) return <TeamPage key={open} id={open} initial={cache.current[open]} onLoad={d => { cache.current[open] = d; }} back={() => setOpen(null)} onRevoked={msg => { delete cache.current[open]; setItems(null); setNotice(msg); setOpen(null); }} call={call} setError={setError}/>;
   const rows = (items || []).filter(t => [t.university, t.team_code, t.request_id, t.coach_name].join(' ').toLowerCase().includes(q.toLowerCase()));
   return <>
+  {notice && <div className="notice"><CheckCircle2 size={18}/><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
   <div className="table-card">
     <div className="table-toolbar"><div className="searchbox"><Search size={17}/><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search selected teams by university, team code or request ID"/></div><button className="secondary" onClick={load}><RefreshCw size={15}/> Refresh</button><button className="secondary" onClick={() => setCompose(true)}><Send size={15}/> Make announcements through mail</button><button className="secondary" onClick={() => setHistory(true)}><History size={15}/> Mail history</button></div>
     <div className="table-scroll"><table><thead><tr><th>TEAM CODE</th><th>UNIVERSITY</th><th>REQUEST ID</th><th>QUESTIONS</th><th>MEMORIAL FILES</th><th>ROUND STATUS</th><th></th></tr></thead><tbody>
@@ -136,6 +142,13 @@ function Teams({call, setError, open, setOpen, stamp}) {
       {!items && <tr><td colSpan="7" className="empty">Loading…</td></tr>}
     </tbody></table></div>
   </div>
+  {revoked.length > 0 && <details className="detail-card">
+    <summary>Revoked teams ({revoked.length})</summary>
+    <p className="muted">Hidden from the team list and announcements, with portal access disabled. Their data is kept.</p>
+    <div className="table-scroll"><table><thead><tr><th>TEAM CODE</th><th>UNIVERSITY</th><th>REQUEST ID</th><th>REVOKED</th><th></th></tr></thead><tbody>
+      {revoked.map(t => <tr key={t.request_id}><td><b>{t.team_code || '—'}</b></td><td><b>{t.university}</b><small>{t.country}</small></td><td className="mono">{t.request_id}</td><td>{when(t.revoked_at)}</td><td><button className="text-action" onClick={() => restore(t)}>Restore</button></td></tr>)}
+    </tbody></table></div>
+  </details>}
   {compose && <Announce call={call} close={() => setCompose(false)}/>}
   {history && <MailHistory call={call} close={() => setHistory(false)}/>}
   </>;
@@ -143,7 +156,7 @@ function Teams({call, setError, open, setOpen, stamp}) {
 
 const NAV = [['details', 'Team details'], ['questions', 'Clarification questions'], ['memorial', 'Memorial submission'], ['status', 'Status'], ['message', 'Send message']];
 
-function TeamPage({id, initial, onLoad, back, call, setError}) {
+function TeamPage({id, initial, onLoad, back, onRevoked, call, setError}) {
   const [t, setT] = useState(initial || null), [sec, setSec] = useState('details');
   const reload = () => call(`/api/admin/teams/${id}`).then(d => { setT(d); onLoad(d); }).catch(e => setError(e.message));
   useEffect(() => { reload(); }, [id]);
@@ -158,7 +171,7 @@ function TeamPage({id, initial, onLoad, back, call, setError}) {
         {sec === 'details' && <TeamDetails {...props}/>}
         {sec === 'questions' && <TeamQuestions {...props}/>}
         {sec === 'memorial' && <TeamMemorial {...props}/>}
-        {sec === 'status' && <TeamStatus {...props}/>}
+        {sec === 'status' && <><TeamStatus {...props}/><RevokeSelection {...props} onRevoked={onRevoked}/></>}
         {sec === 'message' && <TeamMessage {...props}/>}
       </div>
     </div>
@@ -229,6 +242,24 @@ function TeamStatus({t, call, reload, setError}) {
       <select value={v} onChange={e => setV(e.target.value)}>{Object.entries(ROUND).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
       <button className="approve" disabled={busy || v === t.round_status} onClick={save}>Save status</button>{msg && <span className="muted">{msg}</span>}
     </div>
+  </>;
+}
+
+function RevokeSelection({t, call, setError, onRevoked}) {
+  const [reason, setReason] = useState(''), [notify, setNotify] = useState(false), [busy, setBusy] = useState(false);
+  const name = t.registration.university;
+  async function revoke() {
+    if (!confirm(`Revoke the selection of ${name}? Its registration becomes Rejected, the team leaves Team management and loses portal access. ${notify ? 'The coach and participants WILL be emailed, including your reason.' : 'No email will be sent.'}`)) return;
+    setBusy(true); setError('');
+    try { const d = await call(`/api/admin/teams/${t.request_id}/revoke`, {method:'POST', body:JSON.stringify({reason, notify})}); onRevoked(`The selection of ${name} was revoked. ${d.email ? mailNote(d.email) : 'No email was sent.'}`); }
+    catch (e) { setError(e.message); setBusy(false); }
+  }
+  return <>
+    <div className="audit-title"><XCircle size={16}/> Revoke selection</div>
+    <p className="muted">Withdraws this team's selection altogether (different from the round status above). Questions, memorial files and messages are kept, and you can restore the team later from "Revoked teams".</p>
+    <textarea className="admin-textarea" rows="3" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason (required, recorded in the audit trail)" aria-label="Reason for revoking"/>
+    <label className="muted"><input type="checkbox" checked={notify} onChange={e => setNotify(e.target.checked)}/> Email the coach and participants about the withdrawal (the reason is included)</label>
+    <div className="decision-row"><button className="reject" disabled={busy || !reason.trim()} onClick={revoke}><XCircle size={15}/> Revoke selection</button></div>
   </>;
 }
 

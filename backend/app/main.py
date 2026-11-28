@@ -75,6 +75,10 @@ class MailAnnouncementIn(MessageIn):
     subject: str = Field(min_length=1, max_length=200, pattern=r"^[^\r\n]+$")
     cc: list[EmailStr] = Field(default_factory=list, max_length=20)   # added by the admin, on top of the default CC
 
+class RevokeIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000)
+    notify: bool = False   # email the coach and participants (the reason is included)
+
 class PasswordIn(BaseModel):
     new_password: str = Field(min_length=8, max_length=72)  # 72 = bcrypt's limit
 
@@ -145,6 +149,13 @@ def password_reset_email(coach, request_id, password):
         "As requested, a new temporary password has been issued for your team's Participant Portal account. Any previous password no longer works.\n\n"
         f"  User ID: {request_id}\n  Temporary password: {password}\n\n"
         "Please sign in through the \"Login\" link on the competition website and change this password immediately. Kindly do not share it outside your team.\n\n" + QUOTE_ID)
+
+def withdrawal_email(coach, university, reason):
+    return (f"Selection Withdrawn — {SHORT_EVENT}",
+        f"Dear {coach},\n\n"
+        f"We regret to inform you that the selection of {university} for the {CONFIG['event_name']} has been withdrawn. Access to the Participant Portal for this team has been disabled."
+        f"\n\nNote from the organising committee: {reason}\n\n"
+        "Should you wish to seek clarification, please contact the organising committee using the contact details on the competition website.\n\n" + QUOTE_ID)
 
 def message_email(coach, text):
     return (f"Message from the Organising Committee — {SHORT_EVENT}", f"Dear {coach},\n\n{text}")
@@ -356,12 +367,41 @@ def decide(request_id: str, payload: DecisionIn, admin=Depends(require_admin)):
 def team_row(request_id):
     rows = sb.table("teams").select("*").eq("request_id", request_id).limit(1).execute().data
     if not rows: raise HTTPException(404, "Team not found")
+    if rows[0].get("revoked_at"): raise HTTPException(409, "This team's selection has been revoked. Restore it first.")
     return rows[0]
 
 @app.get("/api/admin/teams")
 def list_teams(admin=Depends(require_admin)):
     rows = sb.table("teams").select("*, registrations(university,country,coach_name,coach_email,participants(name,email,position)), clarification_questions(id), memorial_files(id)").order("created_at").execute().data
-    return {"items": [{"request_id": t["request_id"], "team_code": t["team_code"], "round_status": t["round_status"], "clarification_edits_used": t["clarification_edits_used"], "created_at": t["created_at"], "must_change_password": t["must_change_password"], **one(t["registrations"]), "questions": len(t["clarification_questions"]), "files": len(t["memorial_files"])} for t in rows]}
+    items = [{"revoked_at": t.get("revoked_at"), "request_id": t["request_id"], "team_code": t["team_code"], "round_status": t["round_status"], "clarification_edits_used": t["clarification_edits_used"], "created_at": t["created_at"], "must_change_password": t["must_change_password"], **one(t["registrations"]), "questions": len(t["clarification_questions"]), "files": len(t["memorial_files"])} for t in rows]
+    return {"items": [t for t in items if not t["revoked_at"]], "revoked": [t for t in items if t["revoked_at"]]}
+
+def set_revoked(request_id, value):
+    """Conditional update, so two admins can't revoke (or restore) the same team twice."""
+    q = sb.table("teams").update({"revoked_at": value}).eq("request_id", request_id)
+    try: return (q.is_("revoked_at", "null") if value else q.not_.is_("revoked_at", "null")).execute().data
+    except APIError as e: raise HTTPException(500, f"Nothing was changed. If this is new, re-run supabase/schema.sql. ({str(e.message)[:160]})")
+
+@app.post("/api/admin/teams/{request_id}/revoke")
+def revoke_team(request_id: str, payload: RevokeIn, admin=Depends(require_admin)):
+    reason = payload.reason.strip()
+    if not reason: raise HTTPException(422, "Please give a reason")
+    team_row(request_id)
+    before = sb.table("registrations").select("status").eq("request_id", request_id).execute().data[0]["status"]   # may already be REJECTED if edited in Supabase
+    if not set_revoked(request_id, now()): raise HTTPException(409, "This team has already been revoked")
+    try: reg = sb.table("registrations").update({"status": "REJECTED", "decision_at": now(), "decision_by": admin["email"], "decision_note": reason}).eq("request_id", request_id).execute().data[0]
+    except Exception:
+        set_revoked(request_id, None); raise
+    log_audit(request_id, admin["email"], "selection_revoked", before, "REJECTED", reason)
+    if not payload.notify: return {"email": None}
+    return {"email": send_status_email(request_id, *withdrawal_email(reg["coach_name"], reg["university"], reason), team_recipients(request_id, reg["coach_email"]))}
+
+@app.post("/api/admin/teams/{request_id}/restore")
+def restore_team(request_id: str, admin=Depends(require_admin)):
+    if not set_revoked(request_id, None): raise HTTPException(409, "This team is not revoked")
+    sb.table("registrations").update({"status": "APPROVED", "decision_at": now(), "decision_by": admin["email"], "decision_note": ""}).eq("request_id", request_id).execute()
+    log_audit(request_id, admin["email"], "selection_restored", "REJECTED", "APPROVED")
+    return {"ok": True}
 
 @app.get("/api/admin/teams/{request_id}")
 def team_detail(request_id: str, admin=Depends(require_admin)):
@@ -382,6 +422,7 @@ def update_team(request_id: str, payload: TeamPatch, admin=Depends(require_admin
         upd["team_code"] = code
     if payload.round_status: upd["round_status"] = payload.round_status
     if not upd: raise HTTPException(422, "Nothing to update")
+    team_row(request_id)
     if not sb.table("teams").update(upd).eq("request_id", request_id).execute().data: raise HTTPException(404, "Team not found")
     log_audit(request_id, admin["email"], "team_updated", details="; ".join(f"{k}={v}" for k, v in upd.items()))
     return upd
@@ -469,6 +510,8 @@ def resend_email(request_id: str, admin=Depends(require_admin)):
     r = rows[0]; log_audit(request_id, admin["email"], "email_resend_requested")
     if r["status"] == "APPROVED": return reset_team_password(request_id, admin)  # passwords aren't stored, so issue a fresh one
     mail = received_email(r["coach_name"], r["university"]) if r["status"] == "REVIEW_PENDING" else rejection_email(r["coach_name"], r["university"], r.get("decision_note") or "")
+    if r["status"] == "REJECTED" and any(t.get("revoked_at") for t in sb.table("teams").select("*").eq("request_id", request_id).execute().data):
+        mail = withdrawal_email(r["coach_name"], r["university"], r.get("decision_note") or "")
     return {"email": send_status_email(request_id, *mail, team_recipients(request_id, r["coach_email"]))}
 
 @app.get("/api/admin/audit/{request_id}")
@@ -501,10 +544,11 @@ def export_participants(admin=Depends(require_admin)):
 
 @app.get("/api/admin/export/clarifications.xlsx")
 def export_clarifications(admin=Depends(require_admin)):
-    qs = sb.table("clarification_questions").select("request_id, position, question, created_at, updated_at, teams(team_code, registrations(university, country))").order("request_id").order("position").execute().data
+    qs = sb.table("clarification_questions").select("request_id, position, question, created_at, updated_at, teams(*, registrations(university, country))").order("request_id").order("position").execute().data
     rows = []
     for q in qs:
         t = one(q.get("teams")); reg = one(t.get("registrations"))
+        if t.get("revoked_at"): continue
         rows.append([t.get("team_code"), q["request_id"], reg.get("university"), reg.get("country"), q["position"], q["question"], q["created_at"], q["updated_at"]])
     rows.sort(key=lambda r: (str(r[2] or ""), r[1], r[4]))
     return xlsx_response(["Team code", "Request ID", "University", "Country", "Question no.", "Question", "Submitted", "Last edited"], rows, "sastra-clarification-questions.xlsx")
@@ -627,6 +671,7 @@ def require_team(authorization: Optional[str] = Header(default=None)):
     uid = cached(("user", token), lambda: verified_user_id(token))   # only the identity is cached; the team row (edit counter, password flag) is always read fresh
     rows = sb.table("teams").select("*").eq("user_id", uid).limit(1).execute().data
     if not rows: raise HTTPException(403, "This account is not a team account")
+    if rows[0].get("revoked_at"): raise HTTPException(403, "Your team's participation has been withdrawn. Please contact the organising committee.")
     return rows[0]
 
 def require_ready_team(team=Depends(require_team)):

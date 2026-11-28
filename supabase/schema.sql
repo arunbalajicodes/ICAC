@@ -82,6 +82,7 @@ create table if not exists teams (
   round_status             text not null default 'PENDING' check (round_status in ('PENDING','SELECTED','REJECTED')),
   created_at               timestamptz not null default now()
 );
+alter table teams add column if not exists revoked_at timestamptz;  -- selection withdrawn: team hidden and locked out, data kept
 create unique index if not exists teams_code_uq on teams (lower(team_code)) where team_code is not null;
 
 create table if not exists clarification_questions (
