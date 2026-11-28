@@ -19,7 +19,7 @@ create table if not exists registrations (
 create unique index if not exists registrations_university_uq on registrations (lower(btrim(university)));
 create index if not exists registrations_status_idx on registrations (status, created_at desc);
 
-create table if not exists participants (                -- 3 per team (older rows may have fewer)
+create table if not exists participants (                -- 1 to 3 per team
   id          bigint generated always as identity primary key,
   request_id  text not null references registrations(request_id) on delete cascade,
   position    smallint not null check (position between 1 and 3),

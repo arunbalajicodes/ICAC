@@ -47,7 +47,7 @@ class RegistrationIn(BaseModel):
     coach_name: str = Field(min_length=2, max_length=120)
     coach_email: EmailStr
     coach_phone: str = Field(min_length=6, max_length=30)
-    participants: list[Participant] = Field(min_length=3, max_length=3)
+    participants: list[Participant] = Field(min_length=1, max_length=3)
     captcha: str = Field(default="", max_length=4096)   # Cloudflare Turnstile token
 
 class DecisionIn(BaseModel):
