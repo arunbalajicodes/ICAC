@@ -609,3 +609,19 @@ main:focus{outline:none}
 .compose-files label input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .compose-files label.off{opacity:.45}
 .compose-foot{display:flex;gap:14px;align-items:center;padding:12px 18px;border-top:1px solid var(--line)}
+
+/* faculty evaluation site */
+.folder-search{max-width:320px;width:100%;margin:8px 0 16px}
+.folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.folder{display:grid;justify-items:center;gap:6px;padding:22px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--navy);cursor:pointer;overflow-wrap:anywhere}
+.folder:hover,.slot.file:hover{border-color:var(--navy)}
+.folder small{color:var(--muted)}
+.slot.file{width:100%;text-align:left;cursor:pointer;color:var(--navy)}
+.viewer{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;padding:0;border:0;background:#525659}
+.viewer[open]{display:flex;flex-direction:column}
+.viewer-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff}
+.viewer-bar b{margin-right:auto}
+.viewer-bar button{display:flex;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
+.viewer-pages{flex:1;overflow:auto;padding:12px;user-select:none}
+.viewer-pages canvas{display:block;margin:0 auto 12px;background:#fff}
+@media print{.viewer{display:none!important}}

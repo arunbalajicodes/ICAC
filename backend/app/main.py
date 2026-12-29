@@ -1,5 +1,5 @@
 from __future__ import annotations
-import base64, binascii, html as htmllib, json, mimetypes, os, re, secrets, smtplib, string, time, uuid, logging, urllib.parse, urllib.request
+import base64, binascii, hashlib, hmac, html as htmllib, json, mimetypes, os, re, secrets, smtplib, string, time, uuid, logging, urllib.parse, urllib.request
 from datetime import datetime
 from email.message import EmailMessage
 from io import BytesIO
@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from urllib.parse import unquote
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError, model_validator
 from openpyxl import Workbook
 from postgrest.exceptions import APIError
@@ -688,6 +688,53 @@ def memorial_link(request_id: str, slot: int, admin=Depends(require_admin)):
     if url and not url.startswith("http"): url = os.environ["SUPABASE_URL"].rstrip("/") + "/storage/v1" + url
     log_audit(request_id, admin["email"], "memorial_file_downloaded", details=f"slot {slot}: {rows[0]['file_name']}")
     return {"url": url, "name": rows[0]["file_name"]}
+
+
+# ---- Faculty evaluation site: team codes and memorial PDFs only. Nothing here may identify a university. ----
+# One shared login, set by FACULTY_USER / FACULTY_PASSWORD. The session is a signed expiry time; changing the password ends all sessions.
+FACULTY_HOURS = 8
+
+def faculty_sign(expires: str):
+    password = os.getenv("FACULTY_PASSWORD", "")
+    if not password: raise HTTPException(503, "Faculty sign-in is not set up yet.")
+    return hmac.new(f"{password}:{os.environ['SUPABASE_SERVICE_ROLE_KEY']}".encode(), f"faculty:{expires}".encode(), hashlib.sha256).hexdigest()
+
+class FacultyLogin(BaseModel):
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=100)
+    captcha: str = Field(default="", max_length=4096)
+
+@app.post("/api/faculty/login")
+def faculty_login(payload: FacultyLogin, request: Request):
+    rate_limit(request, limit=10); check_captcha(payload.captcha, request)
+    expires = str(int(time.time()) + FACULTY_HOURS * 3600)
+    signature = faculty_sign(expires)
+    user_ok = hmac.compare_digest(payload.username.strip().encode(), os.getenv("FACULTY_USER", "solicac").encode())
+    if not (hmac.compare_digest(payload.password.encode(), os.getenv("FACULTY_PASSWORD", "").encode()) and user_ok):
+        raise HTTPException(401, "Invalid username or password.")
+    return {"token": f"{expires}.{signature}"}
+
+def require_faculty(authorization: Optional[str] = Header(default=None)):
+    expires, _, signature = bearer(authorization).partition(".")
+    if not (expires.isdigit() and hmac.compare_digest(signature.encode(), faculty_sign(expires).encode()) and int(expires) > time.time()):
+        raise HTTPException(401, "Session expired; sign in again")
+
+def coded_teams():
+    rows = sb.table("teams").select("request_id, team_code, revoked_at, memorial_files(slot, kind, storage_path)").execute().data
+    return [t for t in rows if t["team_code"] and not t.get("revoked_at")]
+
+@app.get("/api/faculty/teams", dependencies=[Depends(require_faculty)])
+def faculty_teams():
+    items = [{"team_code": t["team_code"], "slots": sorted(f["slot"] for f in t["memorial_files"] if f["kind"] == "pdf")} for t in coded_teams()]
+    natural = lambda t: [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", t["team_code"])]   # TC-2 before TC-10
+    return {"items": sorted(items, key=natural)}
+
+@app.get("/api/faculty/memorial", dependencies=[Depends(require_faculty)])
+def faculty_memorial(team: str, slot: int):
+    """The bytes are passed through: a signed storage link or the original file name would reveal the team's identity."""
+    found = next((f for t in coded_teams() if t["team_code"] == team for f in t["memorial_files"] if f["slot"] == slot and f["kind"] == "pdf"), None)
+    if not found: raise HTTPException(404, "File not found")
+    return Response(sb.storage.from_(MEMORIALS).download(found["storage_path"]), media_type="application/pdf", headers={"Cache-Control": "no-store"})
 
 
 # ---- Participant portal: a team signs in with Supabase Auth (User ID = its Request ID) ----

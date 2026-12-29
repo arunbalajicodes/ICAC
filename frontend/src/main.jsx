@@ -6,8 +6,9 @@ import {createRoot} from 'react-dom/client';
 import {Scale, ArrowUpRight, ShieldCheck, CalendarDays, Users, CheckCircle2, Clock3, XCircle, Download, Search, LogOut, ChevronRight, FileClock, Plus, Trash2, Menu, TrainFront, Cable, Landmark, Trophy} from 'lucide-react';
 import {Admin} from './admin.jsx';
 import {Portal} from './portal.jsx';
+import {Faculty} from './faculty.jsx';
 import './style.css';
-const modeOf = h => h==='#admin'?'admin':h==='#portal'?'portal':h==='#privacy'?'privacy':h==='#terms'?'terms':'site';
+const modeOf = h => h==='#admin'?'admin':h==='#portal'?'portal':h==='#faculty'?'faculty':h==='#privacy'?'privacy':h==='#terms'?'terms':'site';
 const MODE = modeOf(location.hash), ADMIN_WIN = MODE==='admin';
 window.addEventListener('hashchange',()=>{if(modeOf(location.hash)!==MODE)location.reload()});
 const API = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '');
@@ -134,4 +135,4 @@ function SiteEditor({site,config,reload,token,setError}){
 }
 function PhoneField({value,countryCode,onCodeChange,onChange}){const country=PHONE_COUNTRIES.find(c=>c.code===countryCode)||PHONE_COUNTRIES[0];const digits=value.replace(/\D/g,'');const valid=digits.length===0||(country.name==='Other / international'?digits.length<=15:digits.length<=(country.max||country.digits));return <label className="field phone-field"><span>Coach phone number<i> *</i></span><div className="phone-control"><select aria-label="Country calling code" value={countryCode} onChange={e=>{onCodeChange(e.target.value);onChange('')}}>{PHONE_COUNTRIES.map((c,i)=><option key={`${c.code}-${c.name}`} value={c.code}>{c.flag} {c.code} · {c.name}</option>)}</select><input type="tel" inputMode="numeric" autoComplete="tel-national" required value={value} maxLength={15} aria-invalid={!valid} onChange={e=>onChange(e.target.value.replace(/[^0-9\s()-]/g,'').replace(/\D/g,''))} placeholder={country.name==='India'?'10-digit mobile number':`${country.digits} digits`} /></div><small className={valid?'phone-hint':'phone-hint invalid'}>{country.name==='Other / international'?'Enter 7–15 digits, without the country code.':country.min?`Enter ${country.min}–${country.max} digits for ${country.name}.`:`Enter exactly ${country.digits} digits for ${country.name}.`} Number will be saved with {countryCode}.</small></label>}
 
-createRoot(document.getElementById('root')).render(MODE==='portal'?<Portal API={API} sbToken={sbToken}/>:MODE==='privacy'?<Privacy/>:MODE==='terms'?<Terms/>:<App/>);
+createRoot(document.getElementById('root')).render(MODE==='faculty'?<Faculty API={API}/>:MODE==='portal'?<Portal API={API} sbToken={sbToken}/>:MODE==='privacy'?<Privacy/>:MODE==='terms'?<Terms/>:<App/>);
