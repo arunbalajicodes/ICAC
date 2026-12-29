@@ -153,17 +153,19 @@ function Memorial({me, call, reload, setError}) {
     catch (e) { setError(e.message); } finally { setBusy(0); }
   }
   async function remove(slot) { if (!confirm('Remove this file?')) return; setBusy(slot); setError(''); try { await call(`/api/team/memorial/${slot}`, {method:'DELETE'}); await reload(); } catch (e) { setError(e.message); } finally { setBusy(0); } }
+  const access = me.memorial_access, late = Date.now() > Date.parse(me.memorial_deadline), locked = access === 'closed' || (late && access !== 'open');   // the server enforces this; here it only hides the buttons
   return <>
     <h4>Memorial submission</h4>
+    <p className="muted">Deadline: <b>{when(me.memorial_deadline)}</b>.{locked ? ` ${access === 'closed' ? 'The organisers have closed submission for your team.' : 'The deadline has passed.'} Contact the organising committee if you need to submit.` : late ? ' The organisers have allowed your team to submit after the deadline.' : ''}</p>
     <p className="muted">Upload up to four files: two PDFs and two Word documents (.doc or .docx). Each file must be 2 MB or smaller. You can replace or remove a file at any time.</p>
     {!me.memorial_open ? <p className="empty-note">Memorial submission will open once the memorial guidelines are released.</p> :
       <div className="slots">{SLOTS.map(([slot, label, kind]) => { const f = byslot[slot]; return <div className="slot" key={slot}>
         <div><b>{label}</b>{f ? <small><FileText size={13}/> {f.file_name} · {(f.size_bytes / 1024).toFixed(0)} KB · {when(f.uploaded_at)}</small> : <small>No file uploaded</small>}</div>
-        <div className="se-actions">
+        {!locked && <div className="se-actions">
           <label className={`secondary${busy === slot ? ' busy' : ''}`}><Upload size={14}/> {busy === slot ? 'Uploading…' : f ? 'Replace' : 'Choose file'}
             <input type="file" hidden disabled={!!busy} accept={kind === 'pdf' ? 'application/pdf,.pdf' : '.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document'} onChange={e => { const file = e.target.files[0]; e.target.value = ''; upload(slot, file); }}/></label>
           {f && <button type="button" className="secondary" disabled={!!busy} onClick={() => remove(slot)}>Remove</button>}
-        </div></div>; })}</div>}
+        </div>}</div>; })}</div>}
   </>;
 }
 

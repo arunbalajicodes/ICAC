@@ -220,12 +220,19 @@ function TeamQuestions({t}) {
   </>;
 }
 
-function TeamMemorial({t, call, setError}) {
+function TeamMemorial({t, call, reload, setError}) {
   const fs = t.memorial_files;
+  const [busy, setBusy] = useState(false);
+  async function setAccess(access) {
+    setBusy(true); setError('');
+    try { await call(`/api/admin/teams/${t.request_id}/memorial-access`, {method:'PUT', body:JSON.stringify({access})}); await reload(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
   const get = async slot => { try { const d = await call(`/api/admin/teams/${t.request_id}/files/${slot}/link`); const a = document.createElement('a'); a.href = d.url; a.download = d.name; a.click(); } catch (e) { setError(e.message); } };
   return <>
     <h4>Memorial submission</h4>
     <p className="muted">Up to 4 files per team (2 PDF and 2 documents), 2 MB each. <b>{fs.length} of 4</b> uploaded.</p>
+    <label className="field"><span>Submission for this team</span><select value={t.memorial_access} disabled={busy} onChange={e => setAccess(e.target.value)}>
+      <option value="auto">Follow the deadline (closes automatically)</option><option value="open">Open, even after the deadline</option><option value="closed">Closed</option></select></label>
     {fs.length === 0 ? <p className="empty-note">No files submitted yet.</p> :
       <div className="table-scroll"><table><thead><tr><th>SLOT</th><th>FILE</th><th>TYPE</th><th>SIZE</th><th>UPLOADED</th><th></th></tr></thead><tbody>
         {fs.map(f => <tr key={f.id}><td>{SLOTS.find(s => s[0] === f.slot)?.[1] || f.slot}</td><td><b>{f.file_name}</b></td><td>{f.kind === 'pdf' ? 'PDF' : 'Document'}</td><td>{(f.size_bytes / 1024).toFixed(0)} KB</td><td>{when(f.uploaded_at)}</td><td><button className="text-action" onClick={() => get(f.slot)}><Download size={14}/> Download</button></td></tr>)}

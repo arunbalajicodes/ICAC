@@ -95,6 +95,16 @@ def registration_window():
     w = rows[0]["value"]
     return parse_time(w["open"]), parse_time(w["close"]).replace(second=59)  # admins pick minutes; the closing minute counts in full
 
+def memorial_deadline():
+    """As set in the admin portal (Site content); config.json is the default until then. The closing minute counts in full."""
+    rows = sb.table("site_content").select("value").eq("key", "memorial_deadline").execute().data
+    return parse_time(rows[0]["value"]["close"] if rows else CONFIG["memorial_deadline"]).replace(second=59)
+
+def memorial_access(request_id):
+    """An admin's per-team override: "open" (even after the deadline), "closed" (even before it), or "auto" (follow the deadline)."""
+    rows = sb.table("site_content").select("value").eq("key", f"access:{request_id}").execute().data
+    return rows[0]["value"] if rows else "auto"
+
 def flatten(reg: dict) -> dict:
     """DB row (+ nested participants) -> the flat participant1_* shape the admin UI and Excel export use."""
     ps = {p["position"]: p for p in reg.pop("participants", [])}
@@ -251,7 +261,7 @@ def health(): return {"ok": True, "event": CONFIG["event_name"]}
 def public_config():
     current = datetime.now(TZ)
     opens, closes = registration_window()
-    return {"event_name":CONFIG["event_name"], "event_start":CONFIG["event_start"], "event_end":CONFIG["event_end"], "registration_open":opens.isoformat(), "registration_close":closes.isoformat(), "registration_open_now":opens <= current <= closes, "timezone":CONFIG.get("timezone"), "max_participants_per_team":CONFIG.get("max_participants_per_team",3), "team_email_domain":TEAM_EMAIL_DOMAIN, "email_test_mode":os.getenv("EMAIL_TEST_MODE","true").lower()=="true"}
+    return {"event_name":CONFIG["event_name"], "event_start":CONFIG["event_start"], "event_end":CONFIG["event_end"], "registration_open":opens.isoformat(), "registration_close":closes.isoformat(), "registration_open_now":opens <= current <= closes, "memorial_deadline":memorial_deadline().isoformat(), "timezone":CONFIG.get("timezone"), "max_participants_per_team":CONFIG.get("max_participants_per_team",3), "team_email_domain":TEAM_EMAIL_DOMAIN, "email_test_mode":os.getenv("EMAIL_TEST_MODE","true").lower()=="true"}
 
 @app.get("/api/admin/me")
 def admin_me(admin=Depends(require_admin)): return admin
@@ -411,6 +421,7 @@ def team_detail(request_id: str, admin=Depends(require_admin)):
     t = rows[0]; reg = one(t.pop("registrations")); t.pop("user_id", None)
     reg["participants"] = sorted(reg.get("participants", []), key=lambda p: p["position"])
     t["registration"] = reg
+    t["memorial_access"] = memorial_access(request_id)
     t["clarification_questions"].sort(key=lambda q: q["position"]); t["memorial_files"].sort(key=lambda f: f["slot"]); t["messages"].sort(key=lambda m: m["sent_at"], reverse=True)
     return t
 
@@ -587,10 +598,13 @@ class RegistrationWindowIn(BaseModel):   # India time, as sent by <input type="d
     def in_order(self):
         if datetime.fromisoformat(self.close) <= datetime.fromisoformat(self.open): raise ValueError("Registration must close after it opens")
         return self
-SECTIONS = {"registration": RegistrationWindowIn, "announcements": list[AnnouncementIn], "schedule": list[ScheduleIn], "faqs": list[FaqIn], "contacts": list[ContactIn], "prizes": PrizesIn}
+class MemorialDeadlineIn(BaseModel):
+    close: str = Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d$")
+
+SECTIONS = {"memorial_deadline": MemorialDeadlineIn, "registration": RegistrationWindowIn, "announcements": list[AnnouncementIn], "schedule": list[ScheduleIn], "faqs": list[FaqIn], "contacts": list[ContactIn], "prizes": PrizesIn}
 
 @app.get("/api/site")
-def site_content(): return read_site()
+def site_content(): return {k: v for k, v in read_site().items() if not k.startswith("access:")}   # public: keep Request IDs out
 
 @app.get("/api/files/{key}")
 def get_file(key: str):
@@ -645,9 +659,20 @@ async def set_content(section: str, request: Request, admin=Depends(require_admi
         used = {a["file"] for a in value if a.get("file")}
         stored = [o["name"] for o in sb.storage.from_(BUCKET).list() if o["name"].startswith("att-")]
         drop_pdfs([n for n in stored if n not in used])
-    log_audit("SITE", admin["email"], f"{section.upper()}_UPDATED", details=f"open={value['open']}; close={value['close']}" if section == "registration" else "")
+    log_audit("SITE", admin["email"], f"{section.upper()}_UPDATED", details="; ".join(f"{k}={value[k]}" for k in ("open", "close") if k in value) if section in ("registration", "memorial_deadline") else "")
     return value
 
+
+class AccessIn(BaseModel):
+    access: Literal["auto", "open", "closed"]
+
+@app.put("/api/admin/teams/{request_id}/memorial-access")
+def set_memorial_access(request_id: str, payload: AccessIn, admin=Depends(require_admin)):
+    team_row(request_id)
+    if payload.access == "auto": sb.table("site_content").delete().eq("key", f"access:{request_id}").execute()
+    else: write_section(f"access:{request_id}", payload.access)
+    log_audit(request_id, admin["email"], "memorial_access_changed", details=payload.access)
+    return {"access": payload.access}
 
 # ---- Admin: download a team's memorial file ----
 MEMORIALS = "memorials"  # private bucket
@@ -682,6 +707,13 @@ def require_ready_team(team=Depends(require_team)):
     if team["must_change_password"]: raise HTTPException(403, "Please change your temporary password first.")
     return team
 
+def require_memorial_open(request_id):
+    if not stage_open("memorial"): raise HTTPException(403, "Memorial submission has not opened yet.")
+    access = memorial_access(request_id)
+    if access == "closed": raise HTTPException(403, "Memorial submission has been closed for your team. Please contact the organising committee.")
+    if access == "auto" and datetime.now(TZ) > memorial_deadline():
+        raise HTTPException(403, "The memorial submission deadline has passed. Please contact the organising committee.")
+
 def stage_open(doc):  # a stage opens when the organisers publish its document under Site content
     return bool(read_site().get("documents", {}).get(doc, {}).get("file"))
 
@@ -691,7 +723,7 @@ def team_me(team=Depends(require_team)):
     reg = sb.table("registrations").select("university,country,coach_name,coach_email,coach_phone,participants(*)").eq("request_id", rid).limit(1).execute().data[0]
     reg["participants"] = sorted(reg["participants"], key=lambda p: p["position"])
     return {"request_id": rid, "team_code": team["team_code"], "must_change_password": team["must_change_password"], "round_status": team["round_status"], "registration": reg,
-            "clarifications_open": stage_open("proposition"), "memorial_open": stage_open("memorial"), "edits_used": team["clarification_edits_used"], "max_edits": MAX_EDITS,
+            "clarifications_open": stage_open("proposition"), "memorial_open": stage_open("memorial"), "memorial_deadline": memorial_deadline().isoformat(), "memorial_access": memorial_access(rid), "edits_used": team["clarification_edits_used"], "max_edits": MAX_EDITS,
             "questions": sb.table("clarification_questions").select("position,question,updated_at").eq("request_id", rid).order("position").execute().data,
             "files": sb.table("memorial_files").select("slot,kind,file_name,size_bytes,uploaded_at").eq("request_id", rid).order("slot").execute().data,
             "messages": sb.table("messages").select("id,body,sent_at").eq("request_id", rid).order("sent_at", desc=True).execute().data}
@@ -729,7 +761,7 @@ def save_questions(payload: QuestionsIn, team=Depends(require_ready_team)):
 async def upload_memorial(slot: int, request: Request, team=Depends(require_ready_team)):
     kind = SLOT_KIND.get(slot)
     if not kind: raise HTTPException(404, "Unknown slot")
-    if not stage_open("memorial"): raise HTTPException(403, "Memorial submission has not opened yet.")
+    require_memorial_open(team["request_id"])
     data = await request.body()
     if not data: raise HTTPException(400, "The file is empty.")
     if len(data) > MAX_FILE: raise HTTPException(413, "Each file must be 2 MB or smaller.")
@@ -756,7 +788,7 @@ async def upload_memorial(slot: int, request: Request, team=Depends(require_read
 @app.delete("/api/team/memorial/{slot}")
 def delete_memorial(slot: int, team=Depends(require_ready_team)):
     if slot not in SLOT_KIND: raise HTTPException(404, "Unknown slot")
-    if not stage_open("memorial"): raise HTTPException(403, "Memorial submission has not opened yet.")
+    require_memorial_open(team["request_id"])
     rid = team["request_id"]
     old = sb.table("memorial_files").select("storage_path,file_name").eq("request_id", rid).eq("slot", slot).execute().data
     if not old: raise HTTPException(404, "No file in this slot")
