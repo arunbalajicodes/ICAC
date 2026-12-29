@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Turnstile, TS_KEY} from './turnstile.jsx';
 import {SLOTS} from './portal.jsx';
-import {Folder, FileText, ArrowLeft, ArrowUpRight, LogOut, RefreshCw, ZoomIn, ZoomOut, X} from 'lucide-react';
+import {Folder, FileText, ArrowLeft, ArrowUpRight, LogOut, RefreshCw, ZoomIn, ZoomOut, Download, X} from 'lucide-react';
 
 const label = slot => SLOTS.find(s => s[0] === slot)?.[1] || `File ${slot}`;
 const isTest = code => /^tc?\W*12$/i.test(code);   // TC-12 is the organisers' dummy team; delete once it is gone
@@ -61,7 +61,7 @@ export function Faculty({API}) {
   </div>;
 }
 
-// In-house viewer: pdf.js draws each page on a canvas, so there is no browser download or print toolbar.
+// In-house viewer: pdf.js draws each page on a canvas.
 function PdfViewer({title, data, close}) {
   const dialog = useRef(null), pages = useRef(null), [zoom, setZoom] = useState(1), [pdf, setPdf] = useState(null), [note, setNote] = useState('Loading…');
   useEffect(() => {
@@ -95,10 +95,15 @@ function PdfViewer({title, data, close}) {
     })().catch(() => !gone && setNote('A page could not be displayed.'));
     return () => { gone = true; };
   }, [pdf, zoom]);
+  function download() {   // named from the team code, never the team's own file name
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type:'application/pdf'})); a.download = `${title.replace(' · ', ' - ')}.pdf`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   return <dialog ref={dialog} className="viewer" aria-label={title} onClose={close} onContextMenu={e => e.preventDefault()}>
     <div className="viewer-bar"><b>{title}</b><small role="status">{note}</small>
       <button type="button" aria-label="Zoom out" disabled={zoom <= 0.5} onClick={() => setZoom(z => z - 0.25)}><ZoomOut size={18}/></button><span>{Math.round(zoom * 100)}%</span>
       <button type="button" aria-label="Zoom in" disabled={zoom >= 2.5} onClick={() => setZoom(z => z + 0.25)}><ZoomIn size={18}/></button>
+      <button type="button" aria-label="Download" title="Download" onClick={download}><Download size={18}/></button>
       <button type="button" aria-label="Close" onClick={() => dialog.current.close()}><X size={18}/></button></div>
     <div ref={pages} className="viewer-pages"/>
   </dialog>;
