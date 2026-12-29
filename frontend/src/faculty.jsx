@@ -4,6 +4,7 @@ import {SLOTS} from './portal.jsx';
 import {Folder, FileText, ArrowLeft, ArrowUpRight, LogOut, RefreshCw, ZoomIn, ZoomOut, X} from 'lucide-react';
 
 const label = slot => SLOTS.find(s => s[0] === slot)?.[1] || `File ${slot}`;
+const isTest = code => /^tc?\W*12$/i.test(code);   // TC-12 is the organisers' dummy team; delete once it is gone
 
 // Faculty evaluation site (/#faculty): team codes as folders, memorial PDFs read in the built-in viewer.
 export function Faculty({API}) {
@@ -46,10 +47,11 @@ export function Faculty({API}) {
           <div className="admin-actions"><button className="secondary" onClick={() => load()}><RefreshCw size={15}/> Refresh</button><button className="secondary" onClick={() => out()}><LogOut size={16}/> Sign out</button></div></div>
         {!teams ? <p className="muted">Loading…</p> : !code ? <>
           <input className="folder-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search team code" aria-label="Search team code"/>
-          <div className="folders">{teams.filter(t => t.team_code.toLowerCase().includes(q.trim().toLowerCase())).map(t => <button key={t.team_code} className="folder" onClick={() => setCode(t.team_code)}><Folder size={34}/><b>{t.team_code}</b><small>{t.slots.length} file{t.slots.length === 1 ? '' : 's'}</small></button>)}</div>
+          <div className="folders">{teams.filter(t => t.team_code.toLowerCase().includes(q.trim().toLowerCase())).map(t => <button key={t.team_code} className="folder" onClick={() => setCode(t.team_code)}><Folder size={34}/><b>{t.team_code}</b>{isTest(t.team_code) && <small>Testing</small>}<small>{t.slots.length} file{t.slots.length === 1 ? '' : 's'}</small></button>)}</div>
           {teams.length === 0 && <p className="empty-note">No team codes have been allotted yet.</p>}
         </> : <>
           <button className="text-action back" onClick={() => setCode(null)}><ArrowLeft size={15}/> All teams</button>
+          {isTest(code) && <p className="empty-note">Testing: this folder is for testing only. Do not evaluate it.</p>}
           <div className="slots">{team?.slots.map(slot => <button key={slot} className="slot file" disabled={busy} onClick={() => open(slot)}><b><FileText size={16}/> {label(slot)}</b><small>Open</small></button>)}</div>
           {!team?.slots.length && <p className="empty-note">No memorial submitted yet.</p>}
         </>}

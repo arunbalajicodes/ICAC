@@ -105,6 +105,12 @@ def memorial_access(request_id):
     rows = sb.table("site_content").select("value").eq("key", f"access:{request_id}").execute().data
     return rows[0]["value"] if rows else "auto"
 
+def code_order(team):
+    """Ascending by the number in the team code (TC-2, TC10, tc 11), however it was typed; teams without a code go last."""
+    code = (team.get("team_code") or "").lower()
+    number = re.search(r"\d+", code)
+    return (not code, int(number.group()) if number else float("inf"), code)
+
 def flatten(reg: dict) -> dict:
     """DB row (+ nested participants) -> the flat participant1_* shape the admin UI and Excel export use."""
     ps = {p["position"]: p for p in reg.pop("participants", [])}
@@ -385,6 +391,7 @@ def team_row(request_id):
 def list_teams(admin=Depends(require_admin)):
     rows = sb.table("teams").select("*, registrations(university,country,coach_name,coach_email,participants(name,email,position)), clarification_questions(id), memorial_files(id)").order("created_at").execute().data
     items = [{"revoked_at": t.get("revoked_at"), "request_id": t["request_id"], "team_code": t["team_code"], "round_status": t["round_status"], "clarification_edits_used": t["clarification_edits_used"], "created_at": t["created_at"], "must_change_password": t["must_change_password"], **one(t["registrations"]), "questions": len(t["clarification_questions"]), "files": len(t["memorial_files"])} for t in rows]
+    items.sort(key=code_order)
     return {"items": [t for t in items if not t["revoked_at"]], "revoked": [t for t in items if t["revoked_at"]]}
 
 def set_revoked(request_id, value):
@@ -726,8 +733,7 @@ def coded_teams():
 @app.get("/api/faculty/teams", dependencies=[Depends(require_faculty)])
 def faculty_teams():
     items = [{"team_code": t["team_code"], "slots": sorted(f["slot"] for f in t["memorial_files"] if f["kind"] == "pdf")} for t in coded_teams()]
-    natural = lambda t: [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", t["team_code"])]   # TC-2 before TC-10
-    return {"items": sorted(items, key=natural)}
+    return {"items": sorted(items, key=code_order)}
 
 @app.get("/api/faculty/memorial", dependencies=[Depends(require_faculty)])
 def faculty_memorial(team: str, slot: int):
