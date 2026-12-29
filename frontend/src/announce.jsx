@@ -101,6 +101,6 @@ export function Announce({call, close}) {
       <div className="compose-chips">{files.length === 0 ? <em>Up to 3 MB in total</em> : files.map((f, i) => <i key={i}>{f.name} ({size(f.size)})<button type="button" disabled={busy} aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></i>)}</div>
     </div>
     <div className="compose-foot"><button type="button" className="approve" disabled={busy || !defaults || !chosen.length || !body.trim() || !subject.trim()} onClick={send}><Send size={15}/> Send</button>
-      <small className="muted" role="status">{note || 'Each team gets its own mail (team in Bcc) with the usual greeting, Request ID and sign-off. CC addresses get one copy per team.'}</small></div>
+      <small className="muted" role="status">{note || 'Each team gets its own mail (team in Bcc) with the usual greeting. No sign-off is added, so include your signature in the message. CC addresses get one copy per team.'}</small></div>
   </dialog>;
 }

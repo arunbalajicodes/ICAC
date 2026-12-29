@@ -4,7 +4,7 @@ import {ArrowUpRight, LogOut, Plus, Trash2, Upload, FileText, CheckCircle2} from
 
 const when = s => s ? new Date(s).toLocaleString('en-IN', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
 const MAX_FILE = 2 * 1024 * 1024;
-const SLOTS = [[1, 'Memorial PDF 1', 'pdf'], [2, 'Memorial PDF 2', 'pdf'], [3, 'Document 1 (Word)', 'doc'], [4, 'Document 2 (Word)', 'doc']];
+export const SLOTS = [[1, 'Claimant Memorial (PDF)', 'pdf'], [2, 'Respondent Memorial (PDF)', 'pdf'], [3, 'Claimant Memorial (Word Doc)', 'doc'], [4, 'Respondent Memorial (Word Doc)', 'doc']];
 const NAV = [['details', 'Team details'], ['questions', 'Clarification questions'], ['memorial', 'Memorial submission'], ['messages', 'Messages']];
 
 function Field({label, type = 'text', value, onChange, autoComplete}) {

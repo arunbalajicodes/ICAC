@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Announce} from './announce.jsx';
+import {SLOTS} from './portal.jsx';
 import {MailHistory} from './history.jsx';
 import {Download, LogOut, Search, Users, Clock3, CheckCircle2, XCircle, ChevronRight, FileClock, KeyRound, Send, ArrowLeft, RefreshCw, History} from 'lucide-react';
 
@@ -227,7 +228,7 @@ function TeamMemorial({t, call, setError}) {
     <p className="muted">Up to 4 files per team (2 PDF and 2 documents), 2 MB each. <b>{fs.length} of 4</b> uploaded.</p>
     {fs.length === 0 ? <p className="empty-note">No files submitted yet.</p> :
       <div className="table-scroll"><table><thead><tr><th>SLOT</th><th>FILE</th><th>TYPE</th><th>SIZE</th><th>UPLOADED</th><th></th></tr></thead><tbody>
-        {fs.map(f => <tr key={f.id}><td>{f.slot}</td><td><b>{f.file_name}</b></td><td>{f.kind === 'pdf' ? 'PDF' : 'Document'}</td><td>{(f.size_bytes / 1024).toFixed(0)} KB</td><td>{when(f.uploaded_at)}</td><td><button className="text-action" onClick={() => get(f.slot)}><Download size={14}/> Download</button></td></tr>)}
+        {fs.map(f => <tr key={f.id}><td>{SLOTS.find(s => s[0] === f.slot)?.[1] || f.slot}</td><td><b>{f.file_name}</b></td><td>{f.kind === 'pdf' ? 'PDF' : 'Document'}</td><td>{(f.size_bytes / 1024).toFixed(0)} KB</td><td>{when(f.uploaded_at)}</td><td><button className="text-action" onClick={() => get(f.slot)}><Download size={14}/> Download</button></td></tr>)}
       </tbody></table></div>}
   </>;
 }
@@ -272,7 +273,7 @@ function TeamMessage({t, call, reload, setError}) {
   }
   return <>
     <h4>Send message</h4>
-    <p className="muted">The message is emailed to the coach and all participants of this team (organisers copied).</p>
+    <p className="muted">The message is emailed to the coach and all participants of this team (organisers copied), with the greeting and the convenors’ signature added.</p>
     <textarea className="admin-textarea" rows="6" maxLength={3000} value={text} onChange={e => setText(e.target.value)} placeholder="Type your message to the team…"/>
     <div className="decision-row"><button className="approve" disabled={busy || !text.trim()} onClick={send}><Send size={15}/> Send message</button>{note && <span className="muted">{note}</span>}</div>
     <div className="audit-title">Sent messages</div>

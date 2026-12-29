@@ -110,6 +110,7 @@ def log_audit(request_id, actor, action, from_status="", to_status="", details="
 # ---- Email wording: edit the text here ----
 SHORT_EVENT = "SASTRA ICAC Moot Competition 2027"
 SIGNOFF = "Thanks and Regards,\nICAC Co-ordinators,\nSchool of Law,\nSASTRA Deemed To Be University"
+SIGNATURE = "Warm regards,\nChi. Raghav Kartik (Student Convenor)\n+91 88703 97630\nKum. Amrutha K (Student Co-Convenor)\n+91 76038 87455"   # team-page messages
 DEFAULT_CC = "127118023@sastra.ac.in,128087006@sastra.ac.in"  # organisers copied on every mail; override with EMAIL_CC
 QUOTE_ID = "Please quote the Request ID below in any correspondence regarding this registration."
 
@@ -170,7 +171,7 @@ def addresses(*lists):
 def default_cc():
     return addresses(os.getenv("EMAIL_CC", DEFAULT_CC).split(","))
 
-def send_status_email(request_id, subject, body, recipients, bcc=False, extra_cc=(), html="", files=()):
+def send_status_email(request_id, subject, body, recipients, bcc=False, extra_cc=(), html="", files=(), footer=None):
     """recipients = coach + participants (in Bcc if bcc=True). CC (EMAIL_CC) goes to the organisers on every mail."""
     # Test mode always routes to configured test recipients, never to real registrants.
     test_mode = os.getenv("EMAIL_TEST_MODE", "true").lower() == "true"
@@ -185,9 +186,9 @@ def send_status_email(request_id, subject, body, recipients, bcc=False, extra_cc
         return "skipped"
     msg = EmailMessage(); msg["Subject"] = subject; msg["From"] = smtp_user; msg["Bcc" if bcc else "To"] = to_addr   # send_message delivers to Bcc but strips the header
     if cc_addr: msg["Cc"] = cc_addr
-    footer = f"Request ID: {request_id}\n\n{SIGNOFF}\n"
-    msg.set_content(f"{body}\n\n{footer}")
-    if html: msg.add_alternative(f"<div>{html}</div><p>{htmllib.escape(footer.strip()).replace(chr(10), '<br>')}</p>", subtype="html")
+    if footer is None: footer = f"Request ID: {request_id}\n\n{SIGNOFF}"   # automatic mails; admin-written mails pass ""
+    msg.set_content(f"{body}\n\n{footer}".rstrip() + "\n")
+    if html: msg.add_alternative(f"<div>{html}</div>" + (f"<p>{htmllib.escape(footer).replace(chr(10), '<br>')}</p>" if footer else ""), subtype="html")
     for name, data in files:
         kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
         if kind.startswith(("message/", "multipart/")): kind = "application/octet-stream"
@@ -456,7 +457,10 @@ def send_team_message(request_id: str, payload: MessageIn, admin=Depends(require
     coach = team_coach(request_id)
     sb.table("messages").insert({"request_id": request_id, "sender": admin["email"], "body": text}).execute()
     log_audit(request_id, admin["email"], "message_sent", details=text[:200])
-    return {"email": send_status_email(request_id, *message_email(coach["coach_name"], text), team_recipients(request_id, coach["coach_email"]))}
+    subject, body = message_email(coach["coach_name"], text)
+    body = f"{body}\n\n{SIGNATURE}"
+    html = f"""<div style="font-family:Georgia,'Times New Roman',serif">{htmllib.escape(body).replace(chr(10), '<br>')}</div>"""
+    return {"email": send_status_email(request_id, subject, body, team_recipients(request_id, coach["coach_email"]), html=html, footer="")}
 
 def record_history(payload, sender, subject, body, university):
     """One row per send; each delivered team is appended. The browser sends teams one at a time, so read-then-write is safe."""
@@ -495,7 +499,7 @@ def send_announcement(request_id: str, payload: MailAnnouncementIn, admin=Depend
     names = ", ".join(n for n, _ in files)
     log_audit(request_id, admin["email"], "announcement_sent", details=f"{subject}: {text}"[:200] + (f" [attachments: {names}]" if names else ""))
     html = f"<p>Dear {htmllib.escape(coach['coach_name'])},</p><div>{payload.html}</div>" if payload.html else ""
-    result = send_status_email(request_id, subject, message_email(coach["coach_name"], text)[1], team_recipients(request_id, coach["coach_email"]), bcc=True, extra_cc=[str(a) for a in payload.cc], html=html, files=files)
+    result = send_status_email(request_id, subject, message_email(coach["coach_name"], text)[1], team_recipients(request_id, coach["coach_email"]), bcc=True, extra_cc=[str(a) for a in payload.cc], html=html, files=files, footer="")
     if result == "sent":   # saved only once delivered, so a retry doesn't duplicate it in the team's messages
         record_history(payload, admin["email"], subject, text, coach["university"])   # before the attachment names are added
         if names: text += f"\n\nAttachments (sent by email): {names}"
