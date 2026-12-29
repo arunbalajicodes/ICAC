@@ -128,6 +128,18 @@ create table if not exists mail_history (             -- announcement emails: on
 );
 alter table mail_history enable row level security;
 
+create table if not exists memorial_scores (          -- one row per evaluator, team and memorial
+  request_id    text not null references teams(request_id) on delete cascade,
+  slot          smallint not null check (slot in (1,2)),   -- 1 = Claimant, 2 = Respondent
+  evaluator_key text not null,                             -- name in lower case
+  evaluator     text not null,
+  marks         jsonb not null,                            -- {"criterion name": mark}, so the scheme can change
+  total         numeric not null,
+  updated_at    timestamptz not null default now(),
+  primary key (request_id, slot, evaluator_key)
+);
+alter table memorial_scores enable row level security;
+
 -- Row Level Security: ON everywhere. The backend uses the service-role key (bypasses RLS);
 -- the public anon key can reach nothing except reading its own profile.
 alter table registrations enable row level security;

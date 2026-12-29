@@ -15,6 +15,7 @@ from openpyxl import Workbook
 from postgrest.exceptions import APIError
 from supabase import create_client
 from dotenv import load_dotenv
+from .scores import CRITERIA, score_sheet
 
 BASE = Path(__file__).resolve().parent
 load_dotenv(BASE.parent / ".env")
@@ -741,6 +742,72 @@ def faculty_memorial(team: str, slot: int):
     found = next((f for t in coded_teams() if t["team_code"] == team for f in t["memorial_files"] if f["slot"] == slot and f["kind"] == "pdf"), None)
     if not found: raise HTTPException(404, "File not found")
     return Response(sb.storage.from_(MEMORIALS).download(found["storage_path"]), media_type="application/pdf", headers={"Cache-Control": "no-store"})
+
+
+# Marks live in memorial_scores. Faculty share a login, so the name they give tells them apart.
+def evaluator(name: str):
+    name = " ".join(name.split())
+    if not 2 <= len(name) <= 80: raise HTTPException(422, "Please enter your name")
+    return name
+
+def score_rows(column=None, value=None):
+    q = sb.table("memorial_scores").select("*")
+    if column: q = q.eq(column, value)
+    try: return q.order("evaluator_key").order("slot").execute().data   # ponytail: Supabase returns at most 1000 rows; page it if there are ever more
+    except APIError as e:
+        logging.exception("Could not read memorial scores")
+        raise HTTPException(500, f"Could not load scores. If this is new, re-run supabase/schema.sql. ({str(e.message)[:160]})")
+
+def saved_scores(name):
+    """{"<slot>|<team code>": [marks in CRITERIA order]} for one evaluator; marks from an older scheme are left out."""
+    codes = {t["request_id"]: t["team_code"] for t in coded_teams()}
+    return {f"{r['slot']}|{codes[r['request_id']]}": [r["marks"][c] for c, _ in CRITERIA]
+            for r in score_rows("evaluator_key", name.casefold()) if r["request_id"] in codes and all(c in r["marks"] for c, _ in CRITERIA)}
+
+class ScoreIn(BaseModel):
+    faculty: str = Field(max_length=100)
+    team: str = Field(min_length=1, max_length=40)
+    slot: Literal[1, 2]
+    marks: list[float] = Field(min_length=len(CRITERIA), max_length=len(CRITERIA))
+
+@app.get("/api/faculty/scores", dependencies=[Depends(require_faculty)])
+def faculty_scores(faculty: str):
+    return {"criteria": [{"name": n, "max": x} for n, x in CRITERIA], "scores": saved_scores(evaluator(faculty))}
+
+@app.put("/api/faculty/scores", dependencies=[Depends(require_faculty)])
+def save_score(payload: ScoreIn):
+    name = evaluator(payload.faculty)
+    for mark, (label, top) in zip(payload.marks, CRITERIA):
+        if not (0 <= mark <= top and (mark * 2).is_integer()): raise HTTPException(422, f"{label}: enter 0 to {top}, in steps of 0.5")
+    team = next((t for t in coded_teams() if t["team_code"] == payload.team), None)
+    if not team: raise HTTPException(404, "Team not found")
+    sb.table("memorial_scores").upsert({"request_id": team["request_id"], "slot": payload.slot, "evaluator_key": name.casefold(), "evaluator": name,
+        "marks": {c: v for (c, _), v in zip(CRITERIA, payload.marks)}, "total": sum(payload.marks), "updated_at": now()}, on_conflict="request_id,slot,evaluator_key").execute()
+    return {"scores": saved_scores(name)}
+
+@app.get("/api/faculty/score-sheet", dependencies=[Depends(require_faculty)])
+def faculty_score_sheet(faculty: str):
+    name = evaluator(faculty)
+    codes = [t["team_code"] for t in sorted(coded_teams(), key=code_order) if not re.fullmatch(r"(?i)tc?\W*12", t["team_code"])]   # TC-12 is the testing team
+    filename = urllib.parse.quote(f"{name} - Memo Substantive Scoring- 2027.docx")
+    return Response(score_sheet(codes, saved_scores(name)), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}", "Cache-Control": "no-store"})
+
+
+@app.get("/api/admin/teams/{request_id}/scores")
+def team_scores(request_id: str, admin=Depends(require_admin)):
+    return {"criteria": [{"name": n, "max": x} for n, x in CRITERIA], "items": score_rows("request_id", request_id)}
+
+@app.get("/api/admin/export/scores.xlsx")
+def export_scores(admin=Depends(require_admin)):
+    teams = {t["request_id"]: t for t in sb.table("teams").select("request_id, team_code, registrations(university)").execute().data}
+    rows = []
+    for r in score_rows():
+        t = teams.get(r["request_id"], {})
+        rows.append([t.get("team_code"), (one(t.get("registrations")) or {}).get("university"), r["request_id"], "Claimant" if r["slot"] == 1 else "Respondent", r["evaluator"],
+                     *[r["marks"].get(c) for c, _ in CRITERIA], r["total"], r["updated_at"]])
+    rows.sort(key=lambda x: (code_order({"team_code": x[0]}), x[3], x[4].casefold()))
+    return xlsx_response(["Team code", "University", "Request ID", "Memorial", "Evaluator", *[f"{c} ({x})" for c, x in CRITERIA], "Total", "Saved"], rows, "sastra-memorial-scores.xlsx")
 
 
 # ---- Participant portal: a team signs in with Supabase Auth (User ID = its Request ID) ----

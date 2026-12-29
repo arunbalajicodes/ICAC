@@ -47,7 +47,7 @@ export function Admin({token, admin, API, setError, onSignOut, siteTab}) {
       <div className="admin-actions"><button className="secondary" onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></div>
     <div className="admin-tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => show(k)}>{l}</button>)}</div>
     <div hidden={tab !== 'registrations'}><Registrations call={call} download={download} setError={setError} goTeam={goTeam} stamp={stamp.registrations}/></div>
-    <div hidden={tab !== 'teams'}><Teams call={call} setError={setError} open={open} setOpen={setOpen} stamp={stamp.teams}/></div>
+    <div hidden={tab !== 'teams'}><Teams call={call} download={download} setError={setError} open={open} setOpen={setOpen} stamp={stamp.teams}/></div>
     <div hidden={tab !== 'site'}>{siteTab}</div>
   </section>;
 }
@@ -121,7 +121,7 @@ function Registrations({call, download, setError, goTeam, stamp}) {
   </>;
 }
 
-function Teams({call, setError, open, setOpen, stamp}) {
+function Teams({call, download, setError, open, setOpen, stamp}) {
   const [items, setItems] = useState(null), [revoked, setRevoked] = useState([]), [notice, setNotice] = useState(''), [q, setQ] = useState(''), cache = useRef({}), [compose, setCompose] = useState(false), [history, setHistory] = useState(false);   // cache = last-seen team pages, shown instantly while a fresh copy loads
   const load = () => call('/api/admin/teams').then(d => { setItems(d.items); setRevoked(d.revoked || []); }).catch(e => setError(e.message));
   async function restore(t) {
@@ -135,7 +135,7 @@ function Teams({call, setError, open, setOpen, stamp}) {
   return <>
   {notice && <div className="notice"><CheckCircle2 size={18}/><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
   <div className="table-card">
-    <div className="table-toolbar"><div className="searchbox"><Search size={17}/><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search selected teams by university, team code or request ID"/></div><button className="secondary" onClick={load}><RefreshCw size={15}/> Refresh</button><button className="secondary" onClick={() => setCompose(true)}><Send size={15}/> Make announcements through mail</button><button className="secondary" onClick={() => setHistory(true)}><History size={15}/> Mail history</button></div>
+    <div className="table-toolbar"><button className="secondary" onClick={() => download('/api/admin/export/scores.xlsx', 'sastra-memorial-scores.xlsx')}><Download size={15}/> All scores (Excel)</button><div className="searchbox"><Search size={17}/><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search selected teams by university, team code or request ID"/></div><button className="secondary" onClick={load}><RefreshCw size={15}/> Refresh</button><button className="secondary" onClick={() => setCompose(true)}><Send size={15}/> Make announcements through mail</button><button className="secondary" onClick={() => setHistory(true)}><History size={15}/> Mail history</button></div>
     <div className="table-scroll"><table><thead><tr><th>TEAM CODE</th><th>UNIVERSITY</th><th>REQUEST ID</th><th>QUESTIONS</th><th>MEMORIAL FILES</th><th>ROUND STATUS</th><th></th></tr></thead><tbody>
       {rows.map(t => <tr key={t.request_id}><td><b>{t.team_code || '—'}</b></td><td><b>{t.university}</b><small>{t.country}</small></td><td className="mono">{t.request_id}</td><td>{t.questions}</td><td>{t.files} / 4</td><td><RoundPill value={t.round_status}/></td>
         <td><button className="text-action" onClick={() => setOpen(t.request_id)}>Manage <ChevronRight size={14}/></button></td></tr>)}
@@ -155,7 +155,7 @@ function Teams({call, setError, open, setOpen, stamp}) {
   </>;
 }
 
-const NAV = [['details', 'Team details'], ['questions', 'Clarification questions'], ['memorial', 'Memorial submission'], ['status', 'Status'], ['message', 'Send message']];
+const NAV = [['details', 'Team details'], ['questions', 'Clarification questions'], ['memorial', 'Memorial submission'], ['scores', 'Scores'], ['status', 'Status'], ['message', 'Send message']];
 
 function TeamPage({id, initial, onLoad, back, onRevoked, call, setError}) {
   const [t, setT] = useState(initial || null), [sec, setSec] = useState('details');
@@ -172,6 +172,7 @@ function TeamPage({id, initial, onLoad, back, onRevoked, call, setError}) {
         {sec === 'details' && <TeamDetails {...props}/>}
         {sec === 'questions' && <TeamQuestions {...props}/>}
         {sec === 'memorial' && <TeamMemorial {...props}/>}
+        {sec === 'scores' && <TeamScores {...props}/>}
         {sec === 'status' && <><TeamStatus {...props}/><RevokeSelection {...props} onRevoked={onRevoked}/></>}
         {sec === 'message' && <TeamMessage {...props}/>}
       </div>
@@ -236,6 +237,20 @@ function TeamMemorial({t, call, reload, setError}) {
     {fs.length === 0 ? <p className="empty-note">No files submitted yet.</p> :
       <div className="table-scroll"><table><thead><tr><th>SLOT</th><th>FILE</th><th>TYPE</th><th>SIZE</th><th>UPLOADED</th><th></th></tr></thead><tbody>
         {fs.map(f => <tr key={f.id}><td>{SLOTS.find(s => s[0] === f.slot)?.[1] || f.slot}</td><td><b>{f.file_name}</b></td><td>{f.kind === 'pdf' ? 'PDF' : 'Document'}</td><td>{(f.size_bytes / 1024).toFixed(0)} KB</td><td>{when(f.uploaded_at)}</td><td><button className="text-action" onClick={() => get(f.slot)}><Download size={14}/> Download</button></td></tr>)}
+      </tbody></table></div>}
+  </>;
+}
+
+function TeamScores({t, call, setError}) {
+  const [d, setD] = useState(null);
+  const load = () => call(`/api/admin/teams/${t.request_id}/scores`).then(setD).catch(e => setError(e.message));
+  useEffect(() => { load(); }, []);
+  return <>
+    <h4>Memorial scores</h4>
+    <p className="muted">Marks saved by faculty evaluators. <button type="button" className="text-action" onClick={load}><RefreshCw size={14}/> Refresh</button></p>
+    {!d ? <p className="muted">Loading…</p> : d.items.length === 0 ? <p className="empty-note">No scores saved yet.</p> :
+      <div className="table-scroll"><table><thead><tr><th>MEMORIAL</th><th>EVALUATOR</th>{d.criteria.map(c => <th key={c.name}>{c.name.toUpperCase()} ({c.max})</th>)}<th>TOTAL</th><th>SAVED</th></tr></thead><tbody>
+        {d.items.map(r => <tr key={`${r.slot}|${r.evaluator_key}`}><td>{r.slot === 1 ? 'Claimant' : 'Respondent'}</td><td><b>{r.evaluator}</b></td>{d.criteria.map(c => <td key={c.name}>{r.marks[c.name] ?? '—'}</td>)}<td><b>{r.total}</b></td><td>{when(r.updated_at)}</td></tr>)}
       </tbody></table></div>}
   </>;
 }
