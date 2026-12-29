@@ -32,7 +32,8 @@ function ScoreForm({criteria, saved, save, setDirty}) {
 // Faculty evaluation site (/#faculty): team codes as folders, memorial PDFs read in the built-in viewer.
 export function Faculty({API}) {
   const [cred, setCred] = useState({username:'', password:''}), [cap, setCap] = useState(''), [capKey, setCapKey] = useState(0), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [name, setName] = useState(''), [sheet, setSheet] = useState({criteria:[], scores:{}});
+  const name = 'Faculty';   // no name at sign-in for now, so everyone shares one set of marks
+  const [sheet, setSheet] = useState({criteria:[], scores:{}});
   const [token, setToken] = useState(''), [teams, setTeams] = useState(null), [code, setCode] = useState(null), [doc, setDoc] = useState(null), [q, setQ] = useState('');
   const out = msg => { setToken(''); setTeams(null); setCode(null); setDoc(null); setError(msg || ''); };
   async function call(path, opt = {}, tok = token) {
@@ -68,14 +69,13 @@ export function Faculty({API}) {
       {error && <div className="alert error" role="alert"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss">×</button></div>}
       {!token && <section className="admin-login form-card"><div className="section-kicker">FACULTY EVALUATION</div><h2>Faculty sign in</h2>
         <form onSubmit={signIn}>
-          <label className="field"><span>Your name (printed on your score sheet)</span><input required minLength={2} maxLength={80} autoComplete="name" placeholder="e.g. Dr. A. Kumar" value={name} onChange={e => setName(e.target.value)}/></label>
           <label className="field"><span>Username</span><input required autoComplete="username" value={cred.username} onChange={e => setCred({...cred, username:e.target.value})}/></label>
           <label className="field"><span>Password</span><input type="password" required autoComplete="current-password" value={cred.password} onChange={e => setCred({...cred, password:e.target.value})}/></label>
           <Turnstile key={capKey} onToken={setCap}/>
           <button className="primary full" disabled={busy || (!!TS_KEY && !cap)}>{busy ? 'Signing in…' : 'Sign in'} <ArrowUpRight size={17}/></button>
         </form></section>}
       {token && <section className="admin-panel">
-        <div className="admin-title"><div><div className="section-kicker">FACULTY EVALUATION</div><h2>{code ? `Team ${code}` : 'Memorials'}</h2><p className="muted">Evaluating as <b>{name}</b></p></div>
+        <div className="admin-title"><div><div className="section-kicker">FACULTY EVALUATION</div><h2>{code ? `Team ${code}` : 'Memorials'}</h2></div>
           <div className="admin-actions"><button className="secondary" onClick={downloadSheet}><Download size={15}/> Score sheet (Word)</button><button className="secondary" onClick={() => load()}><RefreshCw size={15}/> Refresh</button><button className="secondary" onClick={() => out()}><LogOut size={16}/> Sign out</button></div></div>
         {!teams ? <p className="muted">Loading…</p> : !code ? <>
           <input className="folder-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search team code" aria-label="Search team code"/>
