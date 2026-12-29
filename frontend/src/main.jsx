@@ -54,6 +54,7 @@ function App(){
  const docHref=k=>{const d=site?.documents?.[k];return d?.file?`${API}/api/files/${k}?v=${encodeURIComponent(d.updated||'')}`:k==='rules'&&!site?'/ICAC-Rulebook.pdf':null};
  const docLink=(k,label)=>docHref(k)?<a className="tbp link" href={docHref(k)} target="_blank" rel="noopener">{label}</a>:<span className="tbp">TO BE PUBLISHED</span>;
  const loadConfig=()=>request('/api/config').then(setConfig).catch(()=>{});
+ useEffect(()=>{if(page==='admin')return;const t=setInterval(loadConfig,30000);return()=>clearInterval(t)},[page]); // open pages pick up date changes; not in admin, where it would reset the date inputs mid-edit
  useEffect(()=>{loadConfig()},[]);
  const opensAt=Date.parse(config?.registration_open),closesAt=Date.parse(config?.registration_close);
  const closedLabel=!config?null:Date.now()<opensAt?`Registration opens ${istDate(opensAt)}`:Date.now()>closesAt?'Registration closed':null; // until config loads the server alone enforces the dates
